@@ -21,6 +21,8 @@
   const pageHead = (title, sub, actions = '') => `<div class="page-head"><div><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div>${actions ? `<div style="display:flex;gap:8px;flex-wrap:wrap">${actions}</div>` : ''}</div>`;
   const plusBtn = (act, label, extra = '') => `<button class="btn" data-act="${act}" ${extra}>${L.icons.plus.replace('<svg', '<svg width="16" height="16"')}${label}</button>`;
   const vis = L.vis;
+  // iPhone number keypads have no minus key: a ± button next to amounts that can be negative.
+  const signBtn = '<button type="button" class="sign-btn" data-sign tabindex="-1" aria-label="Make negative or positive">+/−</button>';
   const updLbl = (on, last) => on ? `<span class="upd ok">✓ Updated ${M.dateLbl(on, false)}</span>` : `<span class="upd due">Due${last ? ` · last updated ${M.dateLbl(last.date, false)}` : ''}</span>`;
 
   function ranged(){ const tl = M.timeline(S()); const n = { '1y': 13, '2y': 25, '3y': 37 }[UI.range]; return n ? tl.slice(-n) : tl; }
@@ -157,7 +159,7 @@
         return `<div class="readout"><span>By ${M.MON[li]}: actual <b class="${cls(actual[li])}">${signed(actual[li])}</b></span><span>Plan <b>${signed(plan[li])}</b></span><span><b class="${cls(gap)}">${gap >= 0 ? 'Ahead' : 'Behind'} by ${gbp(Math.abs(gap))}</b></span></div>`;
       },
       table: () => `<table class="tbl"><thead><tr><th>Month</th><th class="r">Plan that month</th><th class="r">Actual that month</th><th class="r">Gap so far</th></tr></thead><tbody>${M.MON.map((mn, i) => { const ym = `${y}-${pad(i + 1)}`, pt = M.point(s, ym), pm = M.planMonth(s, ym); if (plan[i] == null) return ''; return `<tr><td>${mn}</td><td class="r">${signed(pm.net)}</td><td class="r ${pt ? cls(pt[key]) : ''}">${pt && pt.change != null ? signed(pt[key]) : '—'}</td><td class="r ${actual[i] != null ? cls(actual[i] - plan[i]) : ''}">${actual[i] != null ? signed(actual[i] - plan[i]) : '—'}</td></tr>`; }).join('')}</tbody></table>`,
-      notes: () => (Object.keys(S().planHistory).length ? 'Past months with an imported plan use the plan you had at the time, including any one-offs it allowed for. ' : 'Each month uses that year\'s Budget tab amounts. ') + 'From this month on, the plan comes from the Budget tab, including any bonus months you set there.',
+      notes: () => !Object.keys(S().planHistory).length ? 'Plans use your Budget amounts and chosen payment months for each year.' : 'Past months with an imported plan use the plan you had at the time, including any one-offs it allowed for. From this month on, the plan comes from the Budget tab, including any bonus months you set there.',
     };
   };
 
@@ -263,7 +265,7 @@
         <div class="drill-lines">${r.lines.length ? C.hbars(r.lines.map(x => ({ label: x.l.name, value: x.v, color: x.muted ? 'var(--line-2)' : (sm.mode === 'lines' ? lineCol(x.l.id) : r.g.color), display: `${gbp(x.v)} <span class="muted tiny">${Math.round(x.v / r.total * 100)}%</span>` })), { max: r.total }) : '<div class="muted small">No line detail for this month.</div>'}
           ${sm.mode === 'groups' ? `<button class="btn sm" data-act="spendOnly" data-g="${r.g.id}">Chart ${esc(r.g.name)} by line</button>` : ''}</div>
       </details>`).join('');
-    return `<div class="drill-head"><div><b>${M.lbl(m, 'long')}</b> <span class="muted small">· ${m > sm.now ? 'budget plan' : m === sm.now ? 'this month' : (sm.s.planHistory[m] ? 'imported plan' : 'budget plan')}</span></div>
+    return `<div class="drill-head"><div><b>${M.lbl(m, 'long')}</b> <span class="muted small">· ${m > sm.now ? 'budget plan' : m === sm.now ? 'this month' : Object.keys(S().planHistory).length ? 'imported plan' : 'budget plan'}</span></div>
         <div class="small"><b>${gbp(spend)}</b> <span class="muted">of ${gbp(inflow)} income ·</span> <b class="${spend > inflow ? 'neg' : ''}">${pctTxt(inflow ? spend / inflow * 100 : null)}</b></div></div>
       ${body || '<div class="muted small">Nothing planned for the buckets you\'ve ticked.</div>'}
       ${sm.mode === 'lines' ? `<button class="btn sm" data-act="spendAll">Show all buckets</button>` : ''}
@@ -280,14 +282,14 @@
     const tableMonths = [M.addM(now, -12), now, M.addM(now, 12)].filter(m => labels.includes(m));
     return {
       title: 'Where the money goes',
-      sub: one ? `${esc(one)} split by budget line. Line on the right axis = ${esc(one)} as a % of total income.` : 'Planned spend each month by bucket. The line (right axis) is the ticked buckets as a % of total income; above the dashed 100% line means more going out than coming in.',
+      sub: one ? `${esc(one)} split by budget line. Tap a bar for its share of income.` : 'Planned spend each month by bucket. The red line is total income on the same scale, so a bar above it means more going out than coming in.',
       pills: sm.items,
       controls: () => seg('spendRange', [['1y','Last 12 mo + ahead'],['2y','Last 24 mo + ahead'],['all','All']], UI.spendRange),
-      draw(el, big){ C.stackBars(el, { labels, series: ser, height: big ? 380 : 280, fmtX: i => M.lbl(labels[i]), markIdx: nowIdx, markLabel: 'Now', faded: i => labels[i] > now, aria: 'Planned spend per month with share of income',
-        pct: { name: '% of income', values: sm.pctInc, ref: sm.mode === 'groups' ? 100 : null, refLabel: '100% of income' }, sel: selIdx(),
+      draw(el, big){ C.stackBars(el, { labels, series: ser, height: big ? 380 : 280, fmtX: i => M.lbl(labels[i]), markIdx: nowIdx, markLabel: 'Now', faded: i => labels[i] > now, aria: 'Planned spend per month against income',
+        line: sm.mode === 'groups' ? { name: 'Income', values: sm.inflow.map(v => v > 0 ? v : null) } : null, sel: selIdx(),
         onPick: i => { UI.spendSel = labels[i]; const html = spendDetail(spendModel()); document.querySelectorAll('[data-drill="spend"]').forEach(d => { d.innerHTML = html; }); document.querySelectorAll('[data-chart="spend"]').forEach(c => { if (c !== el) L.spec('spend').draw(c, c.dataset.big === '1'); }); },
         tipFmt: i => `<div class="th">${M.lbl(labels[i], 'long')}${labels[i] > now ? ' · planned' : ''}</div>` + ser.slice().reverse().map(x => x.values[i] ? C.tipRow(x.name, gbp(x.values[i]), x.color) : '').join('') + C.tipRow('Total', `<b>${gbp(sm.tot[i])}</b>`) + C.tipRow('Income', gbp(sm.inflow[i])) + C.tipRow('% of income', `<b>${pctTxt(sm.pctInc[i])}</b>`) }); },
-      readout: () => `${sm.mode === 'lines' ? C.legend(ser.map(x => ({ name: x.name, color: x.color, box: true })).concat([{ name: '% of income', color: 'var(--ink)' }])) : C.legend([{ name: '% of income (right axis)', color: 'var(--ink)' }, { name: '100% of income', color: 'var(--ink-2)', dash: true }])}<div class="drill" data-drill="spend">${spendDetail(sm)}</div>`,
+      readout: () => `${sm.mode === 'lines' ? C.legend(ser.map(x => ({ name: x.name, color: x.color, box: true }))) : C.legend([{ name: 'Income', color: 'var(--neg)' }])}<div class="drill" data-drill="spend">${spendDetail(sm)}</div>`,
       table: () => sm.mode === 'lines'
         ? `<table class="tbl"><thead><tr><th>Line</th>${tableMonths.map(m => `<th class="r">${M.lbl(m)}</th>`).join('')}</tr></thead><tbody>${ser.map(x => `<tr><td>${esc(x.name)}</td>${tableMonths.map(m => `<td class="r">${gbp(x.values[labels.indexOf(m)])}</td>`).join('')}</tr>`).join('')}<tr><td><b>% of income</b></td>${tableMonths.map(m => `<td class="r">${pctTxt(sm.pctInc[labels.indexOf(m)])}</td>`).join('')}</tr></tbody></table>`
         : `<table class="tbl"><thead><tr><th>Bucket</th>${tableMonths.map(m => `<th class="r">${M.lbl(m)}</th>`).join('')}</tr></thead><tbody>${sm.on.map(i => `<tr><td>${esc(i.name)}</td>${tableMonths.map(m => `<td class="r">${gbp(M.planMonth(sm.s, m).groups[i.id] || 0)}</td>`).join('')}</tr>`).join('')}<tr><td><b>% of income</b></td>${tableMonths.map(m => `<td class="r">${pctTxt(sm.pctInc[labels.indexOf(m)])}</td>`).join('')}</tr></tbody></table>`,
@@ -356,9 +358,37 @@
       return `<div class="row clickable" data-act="goTags"><div><div class="name"><span class="chip"><i class="sw" style="background:${tagColor(t)}"></i>${esc(t.name)}</span></div><div class="meta">${M.tagAccounts(s, t.id).length} accounts</div></div><div class="right"><div class="big">${gbp(now)}</div><div class="chg">${was == null ? '' : chg(now - was)}</div></div></div>`;
     }).join('');
 
+    const dr = d.length >= 2 ? M.drivers(s, dp, ds) : null, mtag = M.marketTag(s);
+    const v0 = (n, strong) => Math.round(n) ? `<span class="${strong ? cls(n) : ''}">${signed(n)}</span>` : '<span class="muted">–</span>';
+    const tline = (name, sub, g, c = '') => `<tr class="${c}"><th scope="row">${name}${sub ? `<span class="drv-sub">${sub}</span>` : ''}</th><td>${v0(g.change)}</td><td>${v0(g.moved)}</td><td>${v0(g.real, true)}</td></tr>`;
+    const G = dr ? Object.fromEntries(dr.groups.map(g => [g.id, g])) : null;
+    const accTable = dr ? `<details class="drv-more"><summary>Every account</summary><table class="drv-table">
+        <thead><tr><th></th><th>Change</th><th>Moved</th><th>Real</th></tr></thead>
+        <tbody>${dr.accounts.filter(r => Math.abs(r.d) >= 1 || Math.abs(r.moved) >= 1).sort((p, q) => Math.abs(q.d) - Math.abs(p.d)).map(r => tline(esc(r.acc.name), r.market ? 'market' : '', { change: r.d, moved: r.moved, real: r.real })).join('') || '<tr><td colspan="4" class="muted">No accounts moved.</td></tr>'}</tbody></table></details>` : '';
+    const srcLbl = dr ? { checkin: 'recorded at check-in', auto: 'spotted from the balances, so check it', invested: 'from the check-in figure' }[dr.source] || '' : '';
+    const driverCard = !mtag ? `<section class="card s12"><div class="card-head"><div><h2>What drove the change</h2><div class="sub">Split the monthly swing into what we control and what markets did</div></div><div class="actions"><button class="btn sm" data-act="manageTags">Manage tags</button></div></div>
+        <div class="empty">Add a <b>Market-linked</b> tag to the accounts that hold shares or funds, and the app will separate market movement from our own spending and saving.</div></section>`
+      : !dr ? '' : `<section class="card s12 drivers"><div class="card-head"><div><h2>What drove the change</h2><div class="sub">${M.lbl(dr.from, 'mon')} → ${M.lbl(dr.to, 'mon')} check-ins · liquid funds ${signed(dr.total)}</div></div></div>
+        <div class="verdict"><div class="vi ${dr.lead === 'market' ? 'warn' : Math.round(dr.ours) >= 0 ? 'good' : 'bad'}" aria-hidden="true">${dr.lead === 'market' ? '~' : '£'}</div><div class="vt"><strong>${dr.lead === 'market' ? 'Mostly market movement, not our spending' : 'Mostly down to our own spending and saving'}</strong>
+          Within our control: <b>${signed(dr.ours)}</b>. Market prices on ${esc(dr.tag.name)} accounts: <b>${signed(dr.market)}</b>, which isn't something our spending controls.${Math.round(dr.intoMarket) ? ` The ${gbp(Math.abs(dr.intoMarket))} moved ${dr.intoMarket > 0 ? 'into' : 'out of'} investments is a shuffle between our accounts, not a market ${dr.intoMarket > 0 ? 'gain' : 'loss'}.` : ''}</div></div>
+        ${dr.check ? `<div class="drv-check"><b>Check this:</b> ${esc(dr.tag.name)} ${dr.check.market < 0 ? 'fell' : 'rose'} ${gbp(Math.abs(dr.check.market))} after known moves while our other money ${dr.check.other < 0 ? 'fell' : 'rose'} ${gbp(Math.abs(dr.check.other))}. If money moved between them, add it in the check-in under "Money moved between our accounts", or this counts as market movement.
+          <button class="btn sm" data-act="logBalances" data-m="${dr.to}">Open ${M.lbl(dr.to, 'month')} check-in</button></div>` : ''}
+        <h3 class="drv-h">Everything</h3>
+        <table class="drv-table"><thead><tr><th></th><th>Change</th><th>Moved between accounts</th><th>Real change</th></tr></thead><tbody>
+          ${tline(esc(G.market.name), 'not controllable', G.market)}${tline(G.savings.name, '', G.savings)}${tline(G.current.name, '', G.current)}
+          ${tline('Total liquid funds', '', { change: dr.total, moved: 0, real: dr.total }, 'tot')}</tbody></table>
+        <h3 class="drv-h">Just what we control</h3>
+        <table class="drv-table"><thead><tr><th></th><th>Change</th><th>Moved between accounts</th><th>Real change</th></tr></thead><tbody>
+          ${tline(G.savings.name, '', G.savings)}${tline(G.current.name, '', G.current)}
+          ${tline('Within our control', '', { change: G.savings.change + G.current.change, moved: G.savings.moved + G.current.moved, real: dr.ours }, 'tot ctl')}</tbody></table>
+        <div class="note">Real change = change less money moved between our own accounts. Market-linked real change is price movement.
+          ${dr.transfers.length ? `<br>Moved between accounts (${srcLbl}): ${dr.transfers.map(m => `${esc(m.fromAcc.name)} → ${esc(m.toAcc.name)} <b>${gbp(m.amount)}</b>`).join(' · ')}` : dr.source === 'invested' ? `<br>Money into investments: ${srcLbl}.` : '<br>No moves between accounts recorded or spotted.'}</div>
+        ${accTable}
+      </section>`;
+
     const mv = M.moves(s);
     const trRows = mv.transfers.map(t => `<div class="row"><div><div class="name">Transfer</div><div class="meta">${esc(t.from.name)} → ${esc(t.to.name)}</div></div><div class="right"><div class="big muted">${gbp(t.amount)}</div><div class="chg muted">net £0</div></div></div>`).join('');
-    const moverRows = mv.rows.filter(r => Math.abs(r.net) >= 1).slice(0, 6).map(r => `<div class="row clickable" data-act="openAccount" data-id="${r.acc.id}"><div><div class="name">${esc(r.acc.name)}</div><div class="meta">${gbp(r.from)} → ${gbp(r.to)}${r.rest != null ? ` · after the ${gbp(Math.abs(r.d - r.rest))} transfer` : ''}</div></div><div class="right"><div class="big ${cls(r.net)}">${signed(r.net)}</div></div></div>`).join('');
+    const moverRows = mv.rows.filter(r => Math.abs(r.net) >= 1).slice(0, 6).map(r => `<div class="row clickable" data-act="openAccount" data-id="${r.acc.id}"><div><div class="name">${esc(r.acc.name)}${mtag && r.acc.tags.includes(mtag.id) ? ' <span class="mkt-badge">market</span>' : ''}</div><div class="meta">${gbp(r.from)} → ${gbp(r.to)}${r.rest != null ? ` · after the ${gbp(Math.abs(r.d - r.rest))} transfer` : ''}</div></div><div class="right"><div class="big ${cls(r.net)}">${signed(r.net)}</div></div></div>`).join('');
 
     return pageHead('Overview', `Balances as of ${l.snap && l.snap.date ? M.dateLbl(l.snap.date) : M.lbl(l.m, 'long')}`) + `
     <div class="grid">
@@ -373,12 +403,16 @@
         <div class="verdict"><div class="vi ${v.c}" aria-hidden="true">${v.i}</div><div class="vt"><strong>${v.t}</strong>${v.d}</div></div>
       </section>
       ${checkinCard(s)}
-      <div class="stats" style="grid-column:1/-1">
+      ${L.reports ? L.reports.card() : ''}
+      <div class="stats five" style="grid-column:1/-1">
         <button class="stat" data-act="openBucket" data-b="savings"><div class="k">Savings</div><div class="v">${gbp(l.savings)}</div><div class="d">${prev ? chg(l.savings - prev.savings, ' vs last month') : ''}</div></button>
         <button class="stat" data-act="openBucket" data-b="current"><div class="k">Current accounts</div><div class="v">${gbp(l.current)}</div><div class="d">${prev ? chg(l.current - prev.current, ' vs last month') : ''}</div></button>
         <button class="stat" data-act="tab" data-tab="planner"><div class="k">Months of cover</div><div class="v">${L.fmt.months(cov.months)}</div><div class="d">${cov.plan.year} plan, essentials</div></button>
         <button class="stat" data-act="expand" data-key="networth"><div class="k">Net worth</div><div class="v">${gbp(nw)}</div><div class="d">Incl. est. house + shares</div></button>
+        ${L.admin ? L.admin.stat() : ''}
       </div>
+      ${L.admin ? L.admin.card() : ''}
+      ${driverCard}
       ${L.chartCard('composition', { cls: 's7' })}
       ${L.chartCard('change', { cls: 's5' })}
       <section class="card s6"><div class="card-head"><div><h2>Buckets</h2><div class="sub">Totals by tag, vs last check-in</div></div><div class="actions"><button class="btn sm" data-act="manageTags">Manage tags</button></div></div>
@@ -427,7 +461,7 @@
         ${L.chartCard('tags', { cls: 's6' })}${L.chartCard('networth', { cls: 's6' })}
         ${archived.length ? `<section class="card s12"><h2>Archived</h2><div class="rows" style="margin-top:8px">${archived.map(accRow).join('')}</div></section>` : ''}
       </div>
-      <div class="note">Net worth: liquid ${gbp(M.latest(s) ? M.latest(s).liquid : 0)} + other assets ${gbp(Object.values(M.assetValues(s)).reduce((t, x) => t + x.value, 0))} = <b>${gbp(M.netWorth(s))}</b>. Other assets are estimates until you enter real values.</div>`;
+      <div class="note">Net worth: liquid ${gbp(M.latest(s) ? M.latest(s).liquid : 0)} + other assets ${gbp(Object.values(M.assetValues(s)).reduce((t, x) => t + x.value, 0))} = <b>${gbp(M.netWorth(s))}</b>. Other assets are estimates until you enter real values.${L.admin ? L.admin.note() : ''}</div>`;
   } };
 
   L.acts.goTags = () => { UI.groupBy = 'tag'; UI.tab = 'accounts'; L.saveUI(); L.render(); window.scrollTo({ top: 0 }); };
@@ -506,7 +540,7 @@
           <div class="prev">${pv != null ? M.lbl(prevSnap.month, 'mon') + ': ' + gbp(pv) : 'New'} <span class="dl" data-dl="${a.id}"></span></div>
           <div data-st="${a.id}">${b === 'asset' ? '' : updLbl(on, last && last.m < month ? last : null)}</div>
           ${!on && b !== 'asset' ? `<button class="same" data-same="${a.id}">Same as last month</button>` : ''}</div>
-        <input class="input num" inputmode="decimal" data-bal="${a.id}" data-bucket="${b}" data-prev="${pv == null ? '' : pv}" value="${inputNum(startVal(a.id))}" aria-label="${esc(a.name)} balance"></div>`;
+        <div class="num-wrap"><input class="input num" inputmode="decimal" data-bal="${a.id}" data-bucket="${b}" data-prev="${pv == null ? '' : pv}" value="${inputNum(startVal(a.id))}" aria-label="${esc(a.name)} balance">${signBtn}</div></div>`;
     };
     const section = (b, title) => { const list = accs.filter(a => a.bucket === b); return list.length ? `<div class="section"><h3>${title}</h3>${list.map(a => row(a, b)).join('')}</div>` : ''; };
     L.modal.open(() => ({
@@ -514,6 +548,10 @@
       body: `<div class="two"><div class="field"><label>Month</label><select class="input" id="log-month">${opts.join('')}</select></div>
           <div class="field"><label>Updated on</label><input class="input" type="date" id="log-date" value="${M.today()}"></div></div>
         ${section('savings', 'Savings')}${section('current', 'Current accounts')}${section('asset', 'Other assets (optional, estimates are fine)')}
+        <div class="section" id="tr-sec"><h3>Money moved between our accounts</h3>
+          <div class="small muted" style="margin-bottom:8px">Moving money between our own accounts isn't spending, saving or market growth, so the summaries take it out. E.g. £20k from an investment account into a cash ISA.</div>
+          <div class="small" id="tr-status"></div><div id="tr-list"></div>
+          <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><button class="add-link" id="tr-add" type="button">+ Add a move</button><a href="#" class="small" id="tr-auto">Use spotted moves instead</a></div></div>
         <div class="section field"><label>Note for this month (optional)</label><input class="input" id="log-note" value="${esc((existing && existing.note) || '')}" placeholder="e.g. paid a deposit, moved £10k to the ISA"></div>`,
       foot: `<div class="log-totals"><div><div class="k">Savings</div><div class="v" id="lt-s">—</div></div><div><div class="k">Current</div><div class="v" id="lt-c">—</div></div><div><div class="k">Liquid</div><div class="v" id="lt-l">—</div></div></div>
         <button class="btn primary block" id="log-save">Save</button>`,
@@ -521,6 +559,29 @@
         const foot = document.getElementById('modal-foot'), touched = new Set();
         const required = accs.filter(a => a.bucket !== 'asset').map(a => a.id);
         const already = new Set(required.filter(id => M.updatedOn(existing, id)));
+        // Moves between accounts: 'auto' re-spots them as balances are typed; editing the list makes it ours ('edited').
+        const tAccs = accs.filter(a => a.bucket !== 'asset');
+        let tMode = existing && Array.isArray(existing.transfers) ? 'saved' : 'auto', tList = tMode === 'saved' ? existing.transfers.map(x => ({ ...x })) : [];
+        const legacyInv = existing && existing.invested != null && !isNaN(Number(existing.invested)) && Math.round(Number(existing.invested)) ? Number(existing.invested) : null;
+        const curSnap = () => { const bal = { ...((existing && existing.balances) || {}) }; body.querySelectorAll('[data-bal]').forEach(i => { const v = L.parseNum(i.value); if (v != null) bal[i.dataset.bal] = v; }); return { month, balances: bal }; };
+        const accOpts = sel => tAccs.map(a => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
+        const renderT = () => {
+          if (tMode === 'auto') tList = prevSnap ? M.detectTransfers(s, prevSnap, curSnap()) : [];
+          body.querySelector('#tr-list').innerHTML = tList.map((x, k) => `<div class="tr-row" data-k="${k}"><select class="input" data-tf="from" aria-label="From">${accOpts(x.from)}</select><span class="muted">→</span>
+            <select class="input" data-tf="to" aria-label="To">${accOpts(x.to)}</select><input class="input num" inputmode="decimal" data-tf="amount" value="${x.amount === '' ? '' : inputNum(x.amount)}" placeholder="£" aria-label="Amount"><button type="button" class="x-btn" data-tdel="${k}" aria-label="Remove this move">×</button></div>`).join('');
+          body.querySelector('#tr-status').innerHTML = tMode === 'auto'
+            ? (tList.length ? '<span style="color:var(--accent)">Spotted from the balances.</span> Remove any that weren\'t real moves, fix amounts, or add any we missed.' : (legacyInv != null ? `Using the earlier figure: ${gbp(Math.abs(legacyInv))} ${legacyInv > 0 ? 'paid into' : 'taken out of'} investments. Add moves here to replace it.` : 'None spotted. Add any moves you made.'))
+            : 'Recorded by you. These are used exactly as listed.';
+          body.querySelector('#tr-auto').style.display = tMode === 'auto' ? 'none' : '';
+        };
+        const edited = () => { tMode = 'edited'; };
+        body.addEventListener('change', e => { const f = e.target.dataset.tf; if (!f) return; const k = Number(e.target.closest('.tr-row').dataset.k); tList[k][f] = f === 'amount' ? (L.parseNum(e.target.value) ?? '') : e.target.value; edited(); renderT(); });
+        body.addEventListener('click', e => {
+          const del = e.target.closest('[data-tdel]');
+          if (del){ e.preventDefault(); tList.splice(Number(del.dataset.tdel), 1); edited(); renderT(); }
+          if (e.target.id === 'tr-add'){ e.preventDefault(); tList.push({ from: (tAccs[0] || {}).id, to: (tAccs[1] || tAccs[0] || {}).id, amount: '' }); edited(); renderT(); const r = body.querySelectorAll('.tr-row'); if (r.length) r[r.length - 1].querySelector('[data-tf="from"]').focus(); }
+          if (e.target.id === 'tr-auto'){ e.preventDefault(); tMode = 'auto'; renderT(); }
+        });
         const recalc = () => {
           let sv = 0, cu = 0;
           body.querySelectorAll('[data-bal]').forEach(i => {
@@ -533,6 +594,7 @@
           foot.querySelector('#lt-l').innerHTML = gbp(liq) + (d != null ? `<div class="${cls(d)} tiny" style="font-weight:500">${signed(d)}</div>` : '');
           const n = required.filter(id => already.has(id) || touched.has(id)).length;
           foot.querySelector('#log-save').textContent = n === required.length ? `Save · all ${n} accounts updated` : `Save progress · ${n} of ${required.length} updated`;
+          if (tMode === 'auto') renderT();
         };
         const mark = id => { touched.add(id); const r = body.querySelector(`[data-row="${id}"]`); if (r){ r.classList.add('is-done'); const st = r.querySelector(`[data-st="${id}"]`); if (st && st.innerHTML) st.innerHTML = `<span class="upd ok">✓ Will save as updated</span>`; const b = r.querySelector('.same'); if (b) b.remove(); } };
         body.addEventListener('input', e => { if (e.target.matches('[data-bal]')){ mark(e.target.dataset.bal); recalc(); } });
@@ -540,8 +602,10 @@
         body.querySelectorAll('[data-bal]').forEach(i => i.addEventListener('focus', () => i.select()));
         body.querySelector('#log-month').addEventListener('change', e => openLog(e.target.value));
         recalc();
+        renderT();
         foot.querySelector('#log-save').addEventListener('click', () => {
           const date = body.querySelector('#log-date').value || M.today(), note = body.querySelector('#log-note').value.trim();
+          const moves = tMode === 'auto' ? null : tList.map(x => ({ from: x.from, to: x.to, amount: Number(x.amount) })).filter(x => x.from && x.to && x.from !== x.to && x.amount > 0);
           const bal = {}; body.querySelectorAll('[data-bal]').forEach(i => { const v = L.parseNum(i.value); if (v != null) bal[i.dataset.bal] = v; });
           if (!Object.keys(bal).length){ L.toast('Enter at least one balance'); return; }
           L.commit(st => {
@@ -551,6 +615,8 @@
             touched.forEach(id => { updated[id] = date; });
             if (old && old.balances) Object.keys(old.balances).forEach(k => { if (bal[k] == null) bal[k] = old.balances[k]; });
             const snap = { month, date: Object.values(updated).sort().pop() || date, balances: bal, totals: null, updated, note };
+            // our own list replaces automatic spotting and the older single "paid into investments" figure
+            if (moves) snap.transfers = moves; else if (old && old.invested != null) snap.invested = old.invested;
             if (i >= 0) st.snapshots[i] = snap; else st.snapshots.push(snap);
             st.snapshots.sort((a, b) => a.month < b.month ? -1 : 1);
           });
@@ -590,7 +656,7 @@
       const rows = visible.map(l => {
         const a = M.amt(l, y), pa = py ? M.amt(l, py) : null, dd = pa == null ? null : a - pa;
         return `<div class="row b-row ${l.kind === 'off' ? 'off' : ''}"><div style="min-width:0"><div class="name" data-act="openLine" data-id="${l.id}">${esc(l.name)}<span class="kind ${l.kind}">${M.kindName(l.kind)}</span>${paidLbl(l, y)}</div>${l.note ? `<div class="meta">${esc(l.note)}</div>` : ''}</div>
-          <input class="inline-num" inputmode="decimal" value="${inputNum(Math.round(a * 100) / 100)}" data-edit="amt" data-id="${l.id}" aria-label="${esc(l.name)} ${y} monthly amount">
+          <div class="budget-amount"><input class="inline-num" inputmode="decimal" value="${inputNum(Math.round(M.inputAmount(l, y) * 100) / 100)}" data-edit="amt" data-id="${l.id}" aria-label="${esc(l.name)} ${y} ${M.amountPeriod(l, y)} amount"><span class="amount-unit">${M.amountPeriod(l, y) === 'annual' ? '/year' : '/mo'}</span></div>
           <div class="dlt">${dd == null || Math.abs(dd) < 0.5 ? '' : `<span class="${cls(isIncome ? dd : -dd)}">${signed(dd)}</span>`}</div></div>`;
       }).join('');
       return `<section class="card s6 group ${col ? 'collapsed' : ''}">
@@ -606,7 +672,7 @@
     const groupShare = s.budget.groups.map(g => ({ g, v: M.groupTotal(s, g.id, y, M.OUT) })).filter(x => x.v > 0).sort((a, b) => b.v - a.v);
     const sal = (s.budget.salaries || []).map(x => `<div class="row"><div><div class="name">${esc(x.name)}</div>${x.note ? `<div class="meta">${esc(x.note)}</div>` : ''}</div><div class="right">${gbp(x.amounts[y])}<div class="tiny muted">per year</div></div></div>`).join('');
 
-    return pageHead('Budget', 'What you expect to come in and go out each month. Tap any amount to change it, or a name for more options.', plusBtn('addGroup', 'Group')) + `
+    return pageHead('Budget', 'Enter monthly or annual amounts. Summaries show the monthly average. Tap a name to set the amount type and payment months.', plusBtn('addGroup', 'Group')) + `
       <div class="filters">
         <div class="f"><span class="lbl">Year</span>${seg('budgetYear', ys.map(v => [v, v + (v === s.settings.planYear ? ' ★' : '')]), y)}<button class="btn sm" data-act="addYear">+ ${ys[ys.length - 1] + 1}</button></div>
         <div class="f">${isPlan ? '<span class="chip"><i class="sw" style="background:var(--accent)"></i>Planning year</span>' : `<button class="btn sm" data-act="makePlanYear" data-y="${y}">Make ${y} the planning year</button>`}</div>
@@ -632,15 +698,21 @@
       </div>`;
   } };
   L.edits.amt = el => { const v = L.parseNum(el.value) ?? 0; L.commit(s => { const l = s.budget.lines.find(x => x.id === el.dataset.id); l.amounts[UI.budgetYear] = v; }); };
-  L.edits.lineYear = el => { const v = L.parseNum(el.value) ?? 0; L.commit(s => { const l = s.budget.lines.find(x => x.id === el.dataset.id); l.amounts[el.dataset.y] = v; }); };
+  L.edits.lineYear = el => { const v = L.parseNum(el.value) ?? 0; L.commit(s => { const l = s.budget.lines.find(x => x.id === el.dataset.id); l.amounts[el.dataset.y] = v; }, { modal: true }); };
   L.acts.makePlanYear = el => L.commit(s => { s.settings.planYear = Number(el.dataset.y); });
-  L.acts.addYear = () => L.commit(s => { const ys = M.years(s), last = ys[ys.length - 1], ny = last + 1; s.budget.lines.forEach(l => { l.amounts[ny] = M.amt(l, last); const pm = M.payMonths(l, last); if (pm) l.payMonths[ny] = pm.slice(); }); (s.budget.salaries || []).forEach(x => { x.amounts[ny] = x.amounts[last]; }); s.budget.years.push(ny); UI.budgetYear = ny; L.saveUI(); L.toast(`${ny} added, copied from ${last}`); });
-  L.acts.addLine = el => { const id = L.uid('b'); L.commit(s => { const amounts = {}; s.budget.years.forEach(y => amounts[y] = 0); s.budget.lines.push({ id, groupId: el.dataset.g, name: 'New line', kind: 'living', amounts, note: '' }); }); openLine(id); };
+  L.acts.addYear = () => L.commit(s => { const ys = M.years(s), last = ys[ys.length - 1], ny = last + 1; s.budget.lines.forEach(l => { l.amounts[ny] = M.inputAmount(l, last); l.amountPeriod = l.amountPeriod || {}; l.amountPeriod[ny] = M.amountPeriod(l, last); const pm = M.payMonths(l, last); if (pm) (l.payMonths || (l.payMonths = {}))[ny] = pm.slice(); }); (s.budget.salaries || []).forEach(x => { x.amounts[ny] = x.amounts[last]; }); s.budget.years.push(ny); UI.budgetYear = ny; L.saveUI(); L.toast(`${ny} added, copied from ${last}`); });
+  L.acts.addLine = el => { const id = L.uid('b'); L.commit(s => { const amounts = {}, amountPeriod = {}; s.budget.years.forEach(y => { amounts[y] = 0; amountPeriod[y] = 'monthly'; }); s.budget.lines.push({ id, groupId: el.dataset.g, name: 'New line', kind: 'living', amounts, amountPeriod, note: '' }); }); openLine(id); };
   L.acts.addGroup = () => { const name = prompt('Name for the new group'); if (!name) return; L.commit(s => s.budget.groups.push({ id: L.uid('g'), name: name.trim() })); };
   L.acts.openLine = el => openLine(el.dataset.id);
   // Pay months are set per year (data-y); the popup shows one year at a time (payYear).
   let payYear = null;
   const payObj = l => (l.payMonths && !Array.isArray(l.payMonths)) ? l.payMonths : (l.payMonths = {});
+  L.edits.amountPeriod = el => L.commit(s => {
+    const l = s.budget.lines.find(x => x.id === el.dataset.id), y = el.dataset.y;
+    const monthly = M.amt(l, y), unit = el.value === 'annual' ? 'annual' : 'monthly';
+    l.amountPeriod = l.amountPeriod || {}; l.amountPeriod[y] = unit;
+    l.amounts[y] = monthly * (unit === 'annual' ? 12 : 1);
+  }, { modal: true });
   L.acts.payYear = el => { payYear = Number(el.dataset.y); L.modal.refresh(); };
   L.acts.payMode = el => L.commit(s => { const l = s.budget.lines.find(x => x.id === el.dataset.id), o = payObj(l), y = el.dataset.y; if (el.dataset.v === 'months') o[y] = M.payMonths(l, y) || [3]; else delete o[y]; }, { modal: true });
   L.acts.payMonth = el => L.commit(s => { const l = s.budget.lines.find(x => x.id === el.dataset.id), o = payObj(l), y = el.dataset.y, m = Number(el.dataset.m); const pm = o[y] = (o[y] || []).slice(); const i = pm.indexOf(m); if (i >= 0){ if (pm.length > 1) pm.splice(i, 1); } else pm.push(m); pm.sort((a, b) => a - b); }, { modal: true });
@@ -659,9 +731,9 @@
       return {
         title: l.name, sub: `${M.kindName(l.kind)} · ${esc((s.budget.groups.find(g => g.id === l.groupId) || {}).name || '')}`, narrow: true,
         body: `<div class="section">${C.hbars(ys.map(yy => ({ label: String(yy) + (yy === s.settings.planYear ? ' ★' : ''), value: M.amt(l, yy), color: yy === y ? 'var(--accent)' : 'var(--s1)', display: gbp(M.amt(l, yy)) + '/mo' })), { max })}</div>
-          <div class="section"><h3>Monthly amount by year</h3><div class="small muted" style="margin-bottom:8px">Enter the monthly average (the yearly amount ÷ 12), even if it's paid in one go. Then pick the month below.</div><div class="two">${ys.map(yy => `<div class="field"><label>${yy}</label><input class="input num" inputmode="decimal" value="${inputNum(Math.round(M.amt(l, yy) * 100) / 100)}" data-edit="lineYear" data-id="${id}" data-y="${yy}"></div>`).join('')}</div></div>
+          <div class="section"><h3>Amount by year</h3><div class="small muted" style="margin-bottom:8px">Choose monthly or annual for each year. Annual means the full year's amount; we work out the monthly average. Switching the type converts the amount and keeps the yearly total unchanged.</div><div class="two">${ys.map(yy => `<div class="field"><label for="line-amount-${yy}">${yy} amount (£)</label><input id="line-amount-${yy}" class="input num" inputmode="decimal" value="${inputNum(Math.round(M.inputAmount(l, yy) * 100) / 100)}" data-edit="lineYear" data-id="${id}" data-y="${yy}"><select class="input amount-period" aria-label="${yy} amount type" data-edit="amountPeriod" data-id="${id}" data-y="${yy}"><option value="monthly" ${M.amountPeriod(l, yy) === 'monthly' ? 'selected' : ''}>Monthly average</option><option value="annual" ${M.amountPeriod(l, yy) === 'annual' ? 'selected' : ''}>Annual total</option></select></div>`).join('')}</div></div>
           <div class="section"><h3>When is it paid?</h3>
-            <div class="small muted" style="margin-bottom:8px">Set this for each year. For example, a bonus spread across 2024 but paid in one go in March 2025.</div>
+            <div class="small muted" style="margin-bottom:8px">Choose when the yearly total is paid. With specific months, it is divided equally between those months. A monthly entry is still the average across all 12 months.</div>
             <div class="seg" role="group" aria-label="Year" style="margin-bottom:8px">${ys.map(yy => `<button class="${yy === py ? 'on' : ''}" data-act="payYear" data-y="${yy}">${yy}</button>`).join('')}</div>
             <div class="seg" style="margin-bottom:10px"><button class="${pm ? '' : 'on'}" data-act="payMode" data-id="${id}" data-y="${py}" data-v="monthly">Every month</button><button class="${pm ? 'on' : ''}" data-act="payMode" data-id="${id}" data-y="${py}" data-v="months">Specific months</button></div>
             ${pm ? `<div class="mgrid">${M.MON.map((mn, i) => `<button class="${pm.includes(i + 1) ? 'on' : ''}" data-act="payMonth" data-id="${id}" data-y="${py}" data-m="${i + 1}">${mn}</button>`).join('')}</div>
@@ -700,7 +772,7 @@
         ${L.chartCard('networth', { cls: 's6' })}
         ${L.chartCard('cover', { cls: 's6' })}
         ${L.chartCard('tags', { cls: 's6' })}
-        <section class="card s12"><h2>About this data</h2><div class="note" style="margin-top:8px">${L.DEMO ? `A made-up household for the demo. Every account is logged month by month from ${M.lbl(tl[0].m, 'long')}, so the account and tag charts cover the whole history. Home equity and the car are estimates.` : (() => { const d = M.detailSnaps(s), split = s.snapshots.some(x => x.totals); return `${split && d.length ? `Months before ${M.lbl(d[0].month, 'long')} hold savings and current totals only, so account and tag charts start from ${M.lbl(d[0].month, 'long')}, when every account was first logged.` : `Every check-in logs each account, so the account and tag charts build up month by month.`} A month that wasn't logged repeats the month before. Other assets marked est. are estimates.`; })()} ${s.events.length ? '' : 'Log big one-offs (house works, bonuses) in Planner and you can strip them out of the monthly change.'}</div></section>
+        <section class="card s12"><h2>About this data</h2><div class="note" style="margin-top:8px">${L.DEMO ? `A made-up household for the demo. Every account is logged month by month from ${M.lbl(tl[0].m, 'long')}, so the account and tag charts cover the whole history. Home equity and the car are estimates.` : (() => { const d = M.detailSnaps(s), split = s.snapshots.some(x => x.totals); return `${split && d.length ? `Months before ${M.lbl(d[0].month, 'long')} hold savings and current totals only, so account and tag charts start from ${M.lbl(d[0].month, 'long')}, when every account was first logged.` : `Every check-in logs each account, so the account and tag charts build up month by month.`} A month that wasn't logged repeats the month before. Other assets marked est. are estimates.${s.meta.starterData ? ' The starter figures are examples until you replace them with your own.' : ''}`; })()} ${s.events.length ? '' : 'Log big one-offs (house works, bonuses) in Planner and you can strip them out of the monthly change.'}</div></section>
       </div>`;
   } };
 
@@ -714,7 +786,7 @@
       ${o.month ? `<input class="input date" type="month" placeholder="YYYY-MM" value="${esc(it.month || '')}" data-edit="field" data-coll="${coll}" data-id="${it.id}" data-f="month">` : ''}
       <input class="input" value="${esc(it[o.f || 'label'] || '')}" placeholder="${o.ph || 'Description'}" data-edit="field" data-coll="${coll}" data-id="${it.id}" data-f="${o.f || 'label'}">
       ${o.type ? `<select class="input type" data-edit="field" data-coll="${coll}" data-id="${it.id}" data-f="type"><option value="oneoff" ${it.type !== 'monthly' ? 'selected' : ''}>One-off</option><option value="monthly" ${it.type === 'monthly' ? 'selected' : ''}>Monthly</option></select>` : ''}
-      <input class="input num" inputmode="decimal" value="${inputNum(it.amount)}" placeholder="± £" data-edit="field" data-coll="${coll}" data-id="${it.id}" data-f="amount" data-type="num">
+      <div class="num-wrap"><input class="input num" inputmode="decimal" value="${inputNum(it.amount)}" placeholder="± £" data-edit="field" data-coll="${coll}" data-id="${it.id}" data-f="amount" data-type="num">${signBtn}</div>
       <button class="x-btn" data-act="del" data-coll="${coll}" data-id="${it.id}" aria-label="Remove">×</button></div>`;
   };
   const houseAmt = (s, it) => it.link === 'furnishings' ? s.house.furnishings.reduce((t, x) => t + (Number(x.amount) || 0), 0) : (Number(it.amount) || 0);

@@ -25,7 +25,7 @@
   --warn: #fab219;
   --bad: #d03b3b;
   --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
-  --s5: #d55181; --s6: #008300; --s7: #9085e9; --s8: #e66767;
+  --s5: #d55181; --s6: #008300; --s7: #9085e9; --s8: #8aa6bf;
   --shadow: 0 10px 40px rgba(0,0,0,.45);
   --backdrop: rgba(5,6,4,.72);
 }
@@ -49,7 +49,7 @@ html[data-theme="light"] {
   --pos: #2a78d6;
   --neg: #e34948;
   --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100;
-  --s5: #e87ba4; --s6: #008300; --s7: #6250d6; --s8: #e34948;
+  --s5: #e87ba4; --s6: #008300; --s7: #6250d6; --s8: #5a7a96;
   --shadow: 0 10px 40px rgba(40,40,20,.18);
   --backdrop: rgba(30,32,22,.45);
 }
@@ -61,7 +61,7 @@ html[data-theme="light"] {
     --accent: #8A6420; --accent-2: #6F4F15; --accent-ink: #FFFDF6; --accent-soft: rgba(138,100,32,.10);
     --grid: rgba(23,26,16,.07); --axis: rgba(23,26,16,.30); --pos: #2a78d6; --neg: #e34948;
     --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100;
-    --s5: #e87ba4; --s6: #008300; --s7: #6250d6; --s8: #e34948;
+    --s5: #e87ba4; --s6: #008300; --s7: #6250d6; --s8: #5a7a96;
     --shadow: 0 10px 40px rgba(40,40,20,.18); --backdrop: rgba(30,32,22,.45);
   }
 }
@@ -189,7 +189,7 @@ textarea.input { resize: vertical; min-height: 90px; line-height: 1.45; }
 .tabs button:not(.on):hover { color: var(--ink); }
 
 .bottomnav {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-template-columns: repeat(5, 1fr);
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-template-columns: repeat(6, 1fr);
   background: color-mix(in srgb, var(--surface) 94%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
   border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom);
 }
@@ -368,6 +368,22 @@ button.chip.on { border-color: var(--accent); color: var(--ink); background: var
 .edit-list .input { padding: 8px 10px; }
 .add-link { border: 0; background: transparent; color: var(--accent); font-weight: 500; padding: 8px 0; font-size: 14px; }
 
+.ver-day { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 16px 0 6px; }
+.ver-day:first-child { margin-top: 0; }
+.ver-row { border: 1px solid var(--line); border-radius: 10px; margin-bottom: 6px; background: var(--surface); }
+.ver-row.on { border-color: var(--accent); }
+.ver-btn { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: transparent; color: var(--ink); padding: 10px 12px; font-size: 14px; text-align: left; }
+.ver-caret { margin-left: auto; display: inline-flex; color: var(--muted); transition: transform .15s; }
+.ver-caret svg { width: 16px; height: 16px; }
+.ver-row.on .ver-caret { transform: rotate(180deg); }
+.ver-tag { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+.ver-tag.muted { background: var(--surface-2); color: var(--muted); }
+.ver-detail { padding: 0 12px 12px; }
+.ver-compare { width: 100%; border-collapse: collapse; }
+.ver-compare th { font-weight: 500; color: var(--muted); text-align: left; padding: 4px 0; }
+.ver-compare td { padding: 4px 0; border-top: 1px solid var(--line); }
+.ver-compare .num { text-align: right; padding-left: 10px; white-space: nowrap; }
+
 .scn { border: 1px solid var(--line); border-radius: 14px; padding: 12px; background: var(--surface-2); }
 .scn + .scn { margin-top: 10px; }
 .scn-head { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
@@ -506,6 +522,72 @@ button.chip.on { border-color: var(--accent); color: var(--ink); background: var
 .drill-lines .hbars { align-self: stretch; }
 .drill > .btn { margin-top: 10px; }
 @media (min-width: 640px) { .drill-g > summary { grid-template-columns: minmax(0,1fr) auto 110px; } }
+/* Shareable monthly review */
+.report-ready{display:flex;align-items:center;justify-content:space-between;gap:20px}
+.report-ready .lbl{margin-bottom:8px}
+.report-ready .sub{margin-top:7px;max-width:640px}
+.report-ready .btn{flex-shrink:0}
+.report-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px}
+.report-toolbar .field{margin:0;max-width:260px}
+.report-preview img{display:block;width:100%;height:auto;border-radius:12px}
+.report-actions{display:flex;gap:8px;flex-wrap:wrap}
+.report-actions .btn{flex:1;white-space:nowrap}
+.report-actions [hidden]{display:none}
+.report-details{margin-top:16px;font-size:14px;line-height:1.6}
+.report-details summary{cursor:pointer}
+@media(max-width:560px){.report-ready,.report-toolbar{align-items:stretch;flex-direction:column}.report-toolbar .field{max-width:none}.report-actions .btn{flex-basis:40%}}
+
+/* v2.8: ± button for amounts (iPhone number keypads have no minus key) */
+.num-wrap { display: flex; gap: 6px; align-items: stretch; min-width: 0; }
+.num-wrap .input { flex: 1; min-width: 0; }
+.num-wrap.wide { max-width: 260px; }
+.sign-btn { flex: none; min-width: 44px; padding: 0 8px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--ink); font: 600 14px/1 inherit; cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+.sign-btn:hover, .sign-btn:active { border-color: var(--accent); color: var(--accent); }
+.log-row { grid-template-columns: minmax(0, 1fr) 176px; }
+
+/* v2.8: six PIN boxes. A real (transparent) input sits on top so keyboards and password managers work. */
+.pin-boxes { position: relative; display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; cursor: text; }
+.pin-boxes span { height: 52px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--surface-2); position: relative; transition: border-color .15s; }
+.pin-boxes span.on::after { content: ""; position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--ink); }
+.pin-boxes span.cur { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.pin-boxes input { position: absolute; inset: 0; width: 100%; height: 100%; color: transparent; caret-color: transparent; background: transparent; border: 0; outline: 0; font-size: 16px; letter-spacing: 2em; text-indent: -999px; }
+
+/* v2.8: what drove the change */
+.drv-split { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+.drv { padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); min-width: 0; }
+.drv.lead { border-color: var(--accent); }
+.drv .k { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.drv .v { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 4px 0 2px; }
+.drv .rows { margin-top: 8px; }
+.drivers .note { margin-top: 12px; }
+.mkt-badge { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); border: 1px solid var(--line-2); border-radius: 999px; padding: 1px 6px; margin-left: 4px; vertical-align: 1px; }
+@media (max-width: 640px) {
+  .drv-split { grid-template-columns: 1fr; }
+  .log-row { grid-template-columns: minmax(0, 1fr) 156px; }
+  .pin-boxes span { height: 48px; }
+}
+
+/* v2.9: full + controllable tables, moves between accounts */
+.drv-h { margin: 16px 0 6px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; font-family: var(--font-body); font-weight: 600; }
+.drv-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 14px; }
+.drv-table th, .drv-table td { padding: 8px 6px; border-top: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.drv-table th[scope="row"] { text-align: left; font-weight: 500; white-space: normal; padding-left: 0; }
+.drv-table thead th { border-top: 0; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; white-space: normal; vertical-align: bottom; }
+.drv-table td:last-child { font-weight: 700; }
+.drv-table tr.tot th, .drv-table tr.tot td { font-weight: 700; border-top: 2px solid var(--line-2); }
+.drv-table tr.ctl { background: var(--surface-2); }
+.drv-sub { display: block; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.drv-check { margin-top: 12px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--warn); font-size: 13.5px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.drv-more { margin-top: 10px; }
+.drv-more summary { cursor: pointer; font-size: 13px; color: var(--accent); }
+.tr-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) 96px auto; gap: 6px; align-items: center; margin-bottom: 8px; }
+.tr-row .input { padding: 8px; font-size: 16px; min-width: 0; }
+@media (max-width: 560px) {
+  .tr-row { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+  .tr-row .num { grid-column: 1 / 3; }
+  .drv-table { font-size: 13px; }
+  .drv-table th, .drv-table td { padding: 7px 4px; }
+}
 
 /* ---------- first-run guide (8 cards over the real app) ---------- */
 .tour { position: fixed; inset: 0; z-index: 55; display: none; align-items: flex-end; justify-content: center;
@@ -536,3 +618,34 @@ button.chip.on { border-color: var(--accent); color: var(--ink); background: var
 @keyframes tour-up { from { opacity: 0; transform: translateY(14px); } }
 @media (min-width: 900px) { .tour { align-items: center; padding: 24px; } }
 @media (prefers-reduced-motion: reduce) { .tour.on, .tour-card, .tour-hl::after { animation: none; } }
+
+.household-btn { margin-top: 12px; display: flex; flex-direction: column; gap: 4px; padding: 16px; font-size: 18px; }
+.household-btn span { font-size: 13px; font-weight: 400; opacity: .8; }
+.gate-divider { height: 1px; background: var(--line); margin: 22px 0; }
+.budget-amount { text-align: right; min-width: 0; }
+.budget-amount .inline-num { max-width: 100%; }
+.amount-unit { display: block; color: var(--muted); font-size: 11px; padding-right: 6px; }
+.amount-period { margin-top: 6px; }
+.tour-card { position: relative; z-index: 57; max-height: calc(100dvh - var(--nav-h) - 50px); overflow-y: auto; }
+.touring { overflow: hidden; }
+
+/* Life admin (v2.11) */
+.stats.five > :last-child { grid-column: 1 / -1; }
+@media (min-width: 640px) {
+  .stats.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .stats.five > :last-child { grid-column: auto; }
+}
+@media (min-width: 640px) and (max-width: 1099px) { .stats.five .stat .v { font-size: 20px; } .stats.five .stat { padding: 12px 11px; } }
+.pv-add { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.pv-add .num-wrap { min-width: 0; }
+.upd.neg { color: var(--neg); }
+.bottomnav button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
+
+/* Whitelabel: a longer app name must never push the header past the screen edge. On narrow phones the title
+   shrinks, and the light/dark button leaves the header (it's still in the menu) so the sync status stays readable. */
+.topbar .top-brand { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 430px) {
+  .topbar-inner { gap: 8px; }
+  .topbar .top-brand { font-size: 17px; }
+  .topbar #theme-btn { display: none; }
+}

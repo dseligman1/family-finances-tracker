@@ -24,8 +24,9 @@ jobs:
           echo "D=$D" >> "$GITHUB_ENV"
           mkdir -p out
           git bundle create "out/${GITHUB_REPOSITORY#*/}-$D.bundle" --all
-          [ -f ledger.json ] && cp ledger.json "out/ledger-$D.json"
-          [ -f data.json ] && cp data.json "out/data-v1-$D.json"
+          # One encrypted file per household: ledger.json, plus ledger-<id>.json for any extra households
+          for f in ledger*.json; do if [ -f "$f" ]; then cp "$f" "out/${f%.json}-$D.json"; fi; done
+          if [ -f data.json ]; then cp data.json "out/data-v1-$D.json"; fi
           ls out/*.json >/dev/null 2>&1 || echo '{}' > out/no-data-yet.json
           git log -1 --format='Latest commit %h, %cd' --date=iso > out/notes.txt
           ls -la out

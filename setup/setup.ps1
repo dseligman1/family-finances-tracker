@@ -31,16 +31,15 @@ gh repo view "$owner/$repo" *> $null
 if ($LASTEXITCODE -eq 0) { Die "$owner/$repo already exists. Pick another name, or delete that repo first." }
 $pin = $env:LEDGER_PIN
 if (-not $pin) {
-  Write-Host 'Choose the PIN that will lock your data. At least 6 characters. There is no way to recover it,'
+  Write-Host 'Choose the PIN that will lock your data: exactly 6 digits. There is no way to recover it,'
   Write-Host 'so save it in your password manager now.'
   $plain = { param($s) [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)) }
   $pin = & $plain (Read-Host 'PIN' -AsSecureString)
   $pin2 = & $plain (Read-Host 'Same PIN again' -AsSecureString)
   if ($pin -ne $pin2) { Die 'The two PINs did not match. Run the script again.' }
-  if ($pin.Length -lt 6) { Die 'The PIN needs at least 6 characters.' }
 }
-# A PIN passed in LEDGER_PIN (for a test copy) skips the length check; it still can't be empty.
-if (-not $pin) { Die 'The PIN cannot be empty.' }
+# The app's sign-in takes exactly six digits, so anything else could never unlock the data.
+if ($pin -notmatch '^[0-9]{6}$') { Die 'The PIN must be exactly 6 digits (numbers only).' }
 
 Say '3/6  Making the phone-reminder keys'
 function B64U([byte[]]$b){ [Convert]::ToBase64String($b).TrimEnd('=').Replace('+','-').Replace('/','_') }

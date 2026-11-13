@@ -39,7 +39,7 @@
     bell: ic('<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>'),
     lock: ic('<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>'),
   };
-  const TABS = [['overview','Overview'],['accounts','Accounts'],['budget','Budget'],['trends','Trends'],['planner','Planner']];
+  const TABS = [['overview','Overview'],['accounts','Accounts'],['budget','Budget'],['trends','Trends'],['planner','Planner'],['admin','Life admin','Admin']];
 
   // ---------------- UI prefs (per device) ----------------
   let saved = {}; try { saved = JSON.parse(L.safeLS.get(L.CFG.uiKey) || '{}'); } catch(e){}
@@ -52,9 +52,11 @@
   // ---------------- state + render ----------------
   L.S = null;
   L.commit = (fn, opts = {}) => {
+    if (L.store.rotating){ L.toast('Please wait for the PIN change to finish.'); return; }
     fn(L.S);
     L.S.meta.updatedAt = new Date().toISOString();
     M.invalidate();
+    if (L.reports) L.reports.sync(L.S, true);
     L.store.queue(L.S);
     if (opts.render !== false) L.requestRender();
     if (opts.modal) L.modal.refresh();
@@ -77,7 +79,9 @@
     const keep = a && a !== document.body && root.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) ? { key: fieldKey(a), tag: a.tagName, sel: textField(a) ? [a.selectionStart, a.selectionEnd] : null } : null;
     root.innerHTML = page.render();
     renderNav();
+    if (L.tourHighlight) L.tourHighlight();
     L.mountCharts(root);
+    if (L.reports) L.reports.afterRender();
     if (keep){
       const el = [...root.querySelectorAll(keep.tag)].find(x => fieldKey(x) === keep.key);
       if (el){ el.focus({ preventScroll: true }); if (keep.sel && keep.sel[0] != null) try { el.setSelectionRange(keep.sel[0], keep.sel[1]); } catch(e){} }
@@ -85,7 +89,7 @@
   };
   function renderNav(){
     const ci = M.checkin(L.S, M.thisMonth()), out = ci.total - ci.done, due = out > 0;
-    const btn = ([id, n]) => `<button data-act="tab" data-tab="${id}" class="${UI.tab === id ? 'on' : ''}" ${UI.tab === id ? 'aria-current="page"' : ''}>${L.icons[id]}<span>${n}</span>${id === 'overview' && due ? '<i class="dot-badge" aria-label="Check-in due"></i>' : ''}</button>`;
+    const btn = ([id, n, short]) => `<button data-act="tab" data-tab="${id}" class="${UI.tab === id ? 'on' : ''}" ${UI.tab === id ? 'aria-current="page"' : ''} aria-label="${n}">${L.icons[id]}<span>${short || n}</span>${id === 'overview' && due ? '<i class="dot-badge" aria-label="Check-in due"></i>' : ''}</button>`;
     $('bottomnav').innerHTML = TABS.map(btn).join('');
     $('side-nav').innerHTML = TABS.map(([id, n]) => `<button data-act="tab" data-tab="${id}" class="${UI.tab === id ? 'on' : ''}">${L.icons[id]}<span>${n}</span>${id === 'overview' && due ? `<span class="nbadge">${out} to update</span>` : ''}</button>`).join('');
     $('side-actions').innerHTML = `<span class="lbl">Quick actions</span>
@@ -93,10 +97,10 @@
       <button class="si" data-act="quickOneOff">${L.icons.bolt}<span>Log a one-off</span></button>
       <button class="si" data-act="manageTags">${L.icons.tag}<span>Manage tags</span></button>
       <button class="si" data-act="reminder">${L.icons.bell}<span>Monthly reminder</span></button>`;
-    $('side-foot').innerHTML = `<div class="seg" role="group" aria-label="Theme">${[['dark','Dark'],['light','Light'],['system','Auto']].map(([v, n]) => `<button class="${UI.theme === v ? 'on' : ''}" data-act="theme" data-v="${v}">${n}</button>`).join('')}</div>
+    if (L.reports) $('side-actions').insertAdjacentHTML('beforeend', `<button class="si" data-act="monthlyReport">${L.icons.trends}<span>Monthly reviews</span></button>`);
+    $('side-foot').innerHTML = `<div class="small muted" style="margin-bottom:8px">${L.DEMO ? 'Demo household' : L.PREVIEW ? 'Local preview' : esc(L.household.name)}</div><div class="seg" role="group" aria-label="Theme">${[['dark','Dark'],['light','Light'],['system','Auto']].map(([v, n]) => `<button class="${UI.theme === v ? 'on' : ''}" data-act="theme" data-v="${v}">${n}</button>`).join('')}</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm" data-act="settings">${L.icons.settings.replace('<svg', '<svg width="15" height="15"')}Settings</button>${L.PREVIEW ? '' : `<button class="btn sm" data-act="lock">${L.icons.lock.replace('<svg', '<svg width="15" height="15"')}${L.DEMO ? 'Exit demo' : 'Lock'}</button>`}</div>`;
     $('theme-btn').innerHTML = isDark() ? L.icons.sun : L.icons.moon;
-    if (tourAt >= 0) tourHl(TOUR[tourAt].tab); // keep the guide's highlight through redraws
     // home-screen icon badge (installed app, where supported)
     try { if ('setAppBadge' in navigator){ if (due && out) navigator.setAppBadge(out); else navigator.clearAppBadge(); } } catch(e){}
   }
@@ -142,7 +146,7 @@
       L.mountCharts(body); body.scrollTop = top;
       mounted = m; if (m.onMount) m.onMount(body);
     },
-    close(){ builder = null; mounted = null; $('modal').classList.remove('on'); document.body.style.overflow = ''; setTimeout(() => { if (!builder){ $('modal-body').innerHTML = ''; } }, 200); if (pending){ pending = false; L.render(); } },
+    close(){ if (L.store.rotating) return; builder = null; mounted = null; $('modal').classList.remove('on'); document.body.style.overflow = ''; setTimeout(() => { if (!builder){ $('modal-body').innerHTML = ''; } }, 200); if (pending){ pending = false; L.render(); } if (L.reports) L.reports.afterRender(); },
     get isOpen(){ return !!builder; },
   };
 
@@ -180,6 +184,12 @@
     settings(){ openSettings(); },
     theme(el){ UI.theme = el.dataset.v; L.saveUI(); applyTheme(); L.render(); if (L.modal.isOpen) L.modal.refresh(); },
     lock(){ if (L.DEMO) L.exitDemo(); else L.store.lock(); },
+    switchHousehold(){ if (L.DEMO) L.exitDemo(); else L.store.lock(true); },
+    starterReady(){
+      if (!confirm('Have you replaced the example accounts, balances, budget and Planner figures with your own?')) return;
+      L.commit(s => { s.meta.starterData = false; });
+      $('preview-bar').classList.add('hidden');
+    },
     resetPreview(){ if (confirm('Reset the preview back to the test data? Your preview edits will be lost.')) L.resetPreview(); },
     resetDemo(){ if (confirm('Reset the demo back to its original made-up data? Every change made in the demo on this browser will be lost.')) L.resetDemo(); },
     exitDemo(){ L.exitDemo(); },
@@ -203,6 +213,17 @@
   document.addEventListener('click', ev => {
     const el = ev.target.closest('[data-act]'); if (!el) return;
     const fn = L.acts[el.dataset.act]; if (fn){ ev.preventDefault(); fn(el, ev); }
+  });
+  const keepFocus = ev => { if (ev.target.closest('[data-sign]')) ev.preventDefault(); };
+  document.addEventListener('pointerdown', keepFocus); document.addEventListener('mousedown', keepFocus);
+  document.addEventListener('click', ev => {
+    const b = ev.target.closest('[data-sign]'); if (!b) return;
+    ev.preventDefault();
+    const i = b.parentElement.querySelector('input'); if (!i) return;
+    const v = i.value.trim();
+    i.value = /^[-−–]/.test(v) ? v.replace(/^[-−–]\s*/, '') : '-' + v;
+    i.dispatchEvent(new Event('input', { bubbles: true }));
+    if (i.dataset.edit && L.parseNum(i.value) != null) i.dispatchEvent(new Event('change', { bubbles: true }));
   });
   document.addEventListener('change', ev => {
     const el = ev.target.closest('[data-edit]'); if (!el) return;
@@ -243,7 +264,7 @@
   const deviceName = () => { const u = navigator.userAgent; const d = isIOS ? (/iPad/.test(u) || !/iPhone/.test(u) ? 'iPad' : 'iPhone') : /Android/.test(u) ? 'Android' : /Mac/.test(u) ? 'Mac' : /Windows/.test(u) ? 'Windows PC' : 'Device'; return d + (standalone() ? ' (home-screen app)' : ''); };
   const push = L.push = { endpoint: null, ready: false };
   push.init = async () => {
-    if (!pushCapable()) { push.ready = true; return; }
+    if (L.LOCAL || !L.household.primary || !pushCapable()) { push.ready = true; return; }
     try {
       const reg = await navigator.serviceWorker.register('sw.js', { scope: './' });
       const sub = await reg.pushManager.getSubscription();
@@ -255,6 +276,7 @@
   };
   const pushHtml = () => {
     if (L.DEMO) return '<div class="small muted">Switched off in the demo. In the real app: a notification at 9am on the 1st of each month, then every day until that month\'s check-in is ticked off.</div>';
+    if (!L.household.primary) return '<div class="small muted">Use the calendar reminder below for your monthly check-in.</div>';
     const s = L.S, subs = s.push.subs, mine = push.endpoint && subs.some(x => x.endpoint === push.endpoint);
     const intro = '<div class="small muted" style="margin-bottom:10px">A notification at 9am on the 1st of each month, then every day at 9am until that month\'s check-in is ticked off.</div>';
     let ctl;
@@ -275,6 +297,7 @@
     return intro + ctl + list;
   };
   L.acts.pushOn = async () => {
+    if (L.LOCAL || !L.household.primary) return;
     try {
       const perm = await Notification.requestPermission(); // must be the first await: iOS needs it inside the tap
       if (perm !== 'granted'){ L.toast('Notifications weren\'t allowed'); L.modal.refresh(); return; }
@@ -311,6 +334,32 @@
   };
 
   // ---------------- settings ----------------
+  L.acts.changePin = () => {
+    if (L.LOCAL) return;
+    L.modal.open(() => ({
+      title:'Change household PIN', narrow:true,
+      body:`<p class="small muted">For ${esc(L.household.name)}. Both of you will use the new PIN on your next sign-in. Older saved versions still need the PIN they were encrypted with.</p>
+        ${L.household.primary ? '<div class="note box">After changing your PIN, update the <b>LEDGER_PIN</b> secret in your GitHub repo (Settings → Secrets and variables → Actions) so phone reminders keep working.</div>' : ''}
+        <form id="change-pin-form">
+          <div class="field"><label for="pin-current">Current PIN</label><input class="input" id="pin-current" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="current-password" required></div>
+          <div class="field"><label for="pin-new">New six-digit PIN</label><input class="input" id="pin-new" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="new-password" required></div>
+          <div class="field"><label for="pin-confirm">Confirm new PIN</label><input class="input" id="pin-confirm" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="new-password" required></div>
+          <div class="gate-error" id="change-pin-error" role="alert"></div>
+          <button class="btn primary block" id="change-pin-submit" type="submit">Save new PIN</button>
+        </form>`,
+      onMount(){
+        $('change-pin-form').addEventListener('submit', async ev => {
+          ev.preventDefault();
+          const current = $('pin-current').value, next = $('pin-new').value;
+          if (next !== $('pin-confirm').value){ $('change-pin-error').textContent = 'The new PINs do not match.'; return; }
+          const button = $('change-pin-submit'); button.disabled = true; button.textContent = 'Saving…';
+          $('change-pin-error').textContent = '';
+          try { await L.store.changePin(current, next, L.S); L.modal.close(); L.toast('Your new household PIN is saved.'); }
+          catch(e){ $('change-pin-error').textContent = e.name === 'GhConflict' ? 'The ledger changed on another device. Reopen the app and try again.' : e.name === 'OperationError' ? 'The PIN has changed on another device. Lock and unlock again.' : e.message; button.disabled = false; button.textContent = 'Save new PIN'; }
+        });
+      },
+    }));
+  };
   function openSettings(){
     L.modal.open(() => {
       const s = L.S;
@@ -319,17 +368,23 @@
       return {
         title: 'Settings', narrow: true,
         body: `
-          <div class="section"><h3>Guide</h3><div class="small muted" style="margin-bottom:8px">A quick 8-step tour of how the app works and what to do each month.</div><button class="btn" data-act="tour">Show me the guide</button></div>
+          <div class="section"><h3>${L.DEMO ? 'Demo household' : esc(L.household.name)}</h3><button class="btn" data-act="tour">Show me the guide</button></div>
+          ${L.LOCAL ? '' : '<div class="section"><h3>Household PIN</h3><div class="small muted" style="margin-bottom:8px">Change the six-digit PIN used by both of you.</div><button class="btn" data-act="changePin">Change PIN</button></div>'}
           <div class="section"><h3>Look</h3><div class="seg">${themeSeg}</div></div>
           <div class="section"><h3>Phone notifications</h3>${pushHtml()}</div>
           <div class="section"><h3>Calendar reminder</h3><div class="small muted" style="margin-bottom:8px">Prefer your calendar? Adds a repeating event: 9am on the 1st of each month, with a nudge two days later.</div><button class="btn" data-act="reminder">${L.icons.bell.replace('<svg', '<svg width="16" height="16"')}Add to calendar</button></div>
           <div class="section"><h3>Planning year</h3>
             <div class="small muted" style="margin-bottom:8px">Drives months of cover, the plan line on Trends and the projection.</div>
             <select class="input" data-edit="field" data-coll="settings" data-f="planYear" data-type="num" data-refresh="1">${years}</select></div>
+          <div class="section"><h3>Market-linked accounts</h3>
+            <div class="small muted" style="margin-bottom:8px">Accounts with this tag hold shares or funds. Summaries show their swings as market movement, outside our control, separate from our own spending and saving.</div>
+            <select class="input" data-edit="field" data-coll="settings" data-f="marketTagId" data-refresh="1">${(() => { const auto = s.tags.find(t => /market/i.test(t.name)) || s.tags.find(t => /invest|stocks|shares|funds/i.test(t.name)), cur = s.settings.marketTagId || '';
+              return `<option value="" ${!cur ? 'selected' : ''}>Automatic${auto ? ' (' + esc(auto.name) + ')' : ' (no matching tag)'}</option>` + s.tags.map(t => `<option value="${t.id}" ${cur === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('') + `<option value="none" ${cur === 'none' ? 'selected' : ''}>None: don't split</option>`; })()}</select></div>
           <div class="section"><h3>Your data</h3>
-            <div class="small muted" style="margin-bottom:10px">${L.DEMO ? 'Demo: made-up data. Changes stay in this browser until you reset it, and never reach GitHub.' : L.PREVIEW ? 'Preview mode: changes stay in this browser only and never reach GitHub.' : 'Encrypted with your PIN and saved to <code>ledger.json</code> in the GitHub repo. Every save is a commit, so nothing is ever lost.'}
+            <div class="small muted" style="margin-bottom:10px">${L.DEMO ? 'Demo: made-up data. Changes stay in this browser until you reset it, and never reach GitHub.' : L.PREVIEW ? 'Preview mode: changes stay in this browser only and never reach GitHub.' : 'Encrypted with your household PIN and synced between connected devices. Previous saves are kept in Versions.'}
               ${s.meta.updatedAt ? '<br>Last change: ' + new Date(s.meta.updatedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : ''}${s.meta.importedFrom ? '<br>Imported from: ' + esc(s.meta.importedFrom) : ''}</div>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
+              ${L.LOCAL ? '' : '<button class="btn" data-act="versions">Versions…</button>'}
               <button class="btn" data-act="backup">Download backup</button>
               <button class="btn" data-act="importFile">Import a file…</button>
               ${L.PREVIEW ? '<button class="btn danger" data-act="resetPreview">Reset preview</button>' : ''}
@@ -338,8 +393,8 @@
             <div class="note">The backup file is <b>not</b> encrypted — keep it somewhere private.</div></div>
           ${trimHtml(s)}
           ${L.DEMO ? '<div class="section"><h3>Demo</h3><button class="btn" data-act="exitDemo">Exit demo</button></div>' : ''}
-          ${L.LOCAL ? '' : `<div class="section"><h3>This device</h3><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="lock">Lock now</button><button class="btn" data-act="changeToken">Change GitHub token</button></div></div>`}
-          <div class="section note">${esc(APP)} · v1 · data schema ${s.meta.schemaVersion}</div>`,
+          ${L.LOCAL ? '' : `<div class="section"><h3>This device</h3><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="lock">Lock now</button>${L.multiHousehold ? '<button class="btn" data-act="switchHousehold">Switch household</button>' : ''}<button class="btn" data-act="changeToken">Change connection token</button></div></div>`}
+          <div class="section note">${esc(APP)} · v2.11 · data schema ${s.meta.schemaVersion}</div>`,
       };
     });
   }
@@ -364,6 +419,88 @@
     L.commit(s => L.dropYearsBefore(s, y), { modal: true });
     L.toast(`Your history now starts in ${y}`);
   };
+  // ---------------- versions ----------------
+  // Lists every save of ledger.json (newest first). Tap one to see what it held; restoring saves it as a
+  // new version, so the current one stays in the list and a restore can itself be undone.
+  const V = { list: [], page: 0, more: true, loading: false, error: null, open: null, picked: {} };
+  const when = d => new Date(d).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  // Model results are memoised for L.S, so clear the cache either side of measuring another state.
+  const statsOf = st => { M.invalidate(); const l = M.latest(st), nw = M.netWorth(st); M.invalidate(); return { nw, month: l && l.m, accounts: st.accounts.filter(a => !a.archived).length, lines: st.budget.lines.length, updated: st.meta.updatedAt }; };
+  async function loadVersions(){
+    if (V.loading || !V.more) return;
+    V.loading = true; V.error = null; L.modal.refresh();
+    try { const rows = await L.versions.list(V.page + 1); V.page++; V.list = V.list.concat(rows); V.more = rows.length === 30; }
+    catch(e){ V.error = e.name === 'GhAuthError' ? 'GitHub rejected this device\'s token, so versions can\'t be listed.' : 'Couldn\'t reach GitHub. Check the connection and try again.'; }
+    V.loading = false; L.modal.refresh();
+  }
+  function versionDetail(v, i){
+    const p = V.picked[v.sha];
+    if (!p || p.loading) return '<div class="ver-detail small muted">Opening…</div>';
+    if (p.error) return `<div class="ver-detail small neg">${esc(p.error)}</div>`;
+    const now = statsOf(L.S), then = p.stats, row = (k, a, b) => `<tr><td>${k}</td><td class="num">${a}</td><td class="num muted">${b}</td></tr>`;
+    return `<div class="ver-detail">
+      <table class="ver-compare small"><tr><th></th><th class="num">This version</th><th class="num">Now</th></tr>
+        ${row('Net worth', gbp(then.nw), gbp(now.nw))}
+        ${row('Latest check-in', then.month ? M.lbl(then.month) : '—', now.month ? M.lbl(now.month) : '—')}
+        ${row('Accounts', then.accounts, now.accounts)}
+        ${row('Budget lines', then.lines, now.lines)}</table>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+        ${i === 0 ? '<span class="small muted">This is the version you\'re using now.</span>' : `<button class="btn primary sm" data-act="verRestore" data-sha="${v.sha}">Restore this version</button>`}
+        <button class="btn sm" data-act="verDownload" data-sha="${v.sha}">Download it</button>
+      </div></div>`;
+  }
+  function openVersions(){
+    Object.assign(V, { list: [], page: 0, more: true, error: null, open: null, picked: {} });
+    L.modal.open(() => {
+      let day = '';
+      const rows = V.list.map((v, i) => {
+        const d = new Date(v.date).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+        const head = d !== day ? `<h4 class="ver-day">${esc(day = d)}</h4>` : '';
+        const t = new Date(v.date).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        const tag = i === 0 ? '<span class="ver-tag">Current</span>' : /^Restore/.test(v.message) ? '<span class="ver-tag muted">Restore</span>' : '';
+        return `${head}<div class="ver-row${V.open === v.sha ? ' on' : ''}"><button class="ver-btn" data-act="verOpen" data-sha="${v.sha}"><span>${t}</span>${tag}<span class="ver-caret">${L.icons.caret}</span></button>${V.open === v.sha ? versionDetail(v, i) : ''}</div>`;
+      }).join('');
+      return {
+        title: 'Versions', narrow: true,
+        sub: 'Every save is kept. Tap one to compare it with now, then restore it if you need to.',
+        body: `${rows}${V.error ? `<div class="note box">${esc(V.error)}</div>` : ''}
+          ${V.loading ? '<div class="small muted" style="padding:12px 0">Loading…</div>' : V.more ? '<button class="btn block ghost" data-act="verMore" style="margin-top:10px">Show older</button>' : ''}
+          <div class="note">Restoring saves the old version as a new one, so nothing is deleted and you can switch back. Phone notification settings are kept as they are now.</div>`,
+        foot: '<button class="btn" data-act="settings">Back to settings</button>',
+      };
+    });
+    loadVersions();
+  }
+  Object.assign(L.acts, {
+    versions(){ openVersions(); },
+    verMore(){ loadVersions(); },
+    async verOpen(el){
+      const sha = el.dataset.sha;
+      V.open = V.open === sha ? null : sha; L.modal.refresh();
+      if (!V.open || (V.picked[sha] && !V.picked[sha].retry)) return;
+      V.picked[sha] = { loading: true }; L.modal.refresh();
+      try { const st = await L.versions.load(sha); V.picked[sha] = { state: st, stats: statsOf(st) }; }
+      catch(e){ V.picked[sha] = e.name === 'OperationError' ? { error: 'This version was saved with a different PIN, so it can\'t be opened here.' } : { error: 'Couldn\'t open this version. Close it and tap again to retry.', retry: true }; }
+      L.modal.refresh();
+    },
+    verDownload(el){
+      const p = V.picked[el.dataset.sha], v = V.list.find(x => x.sha === el.dataset.sha); if (!p || !p.state) return;
+      const blob = new Blob([JSON.stringify(p.state, null, 1)], { type: 'application/json' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'ledger-version-' + v.date.slice(0, 16).replace(/[T:]/g, '-') + '.json'; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    },
+    verRestore(el){
+      const p = V.picked[el.dataset.sha], v = V.list.find(x => x.sha === el.dataset.sha); if (!p || !p.state) return;
+      if (!confirm('Restore the version saved ' + when(v.date) + '?\n\nIt becomes the current version for both of you. Today\'s version stays in Versions, so you can switch back.')) return;
+      const next = JSON.parse(JSON.stringify(p.state));
+      next.push = L.S.push; // notification sign-ups belong to devices, not to a point in time
+      next.meta.updatedAt = new Date().toISOString(); next.meta.restoredFrom = { sha: v.sha, date: v.date };
+      L.S = L.normalise(next); M.invalidate();
+      if (L.reports) L.reports.sync(L.S);
+      L.store.queue(L.S, 'Restore ledger to version from ' + v.date);
+      L.modal.close(); L.render(); L.toast('Restored the version from ' + when(v.date));
+    },
+  });
 
   $('import-input').addEventListener('change', async ev => {
     const f = ev.target.files[0]; ev.target.value = ''; if (!f) return;
@@ -371,62 +508,28 @@
       const obj = JSON.parse(await f.text());
       const next = obj.meta && obj.meta.schemaVersion === 2 ? obj : L.migrateV1(obj);
       if (!confirm('Replace everything in the ledger with "' + f.name + '"?' + (L.LOCAL ? '' : ' (The current version stays in GitHub history.)'))) return;
-      L.S = L.normalise(next); M.invalidate(); L.store.queue(L.S); L.modal.close(); L.render(); L.toast('Imported ' + f.name);
+      L.S = L.normalise(next); M.invalidate(); if (L.reports) L.reports.sync(L.S); L.store.queue(L.S); L.modal.close(); L.render(); L.toast('Imported ' + f.name);
     } catch(e){ alert('That file could not be read as ledger data.'); }
   });
 
-  // ---------------- first-run guide ----------------
-  // Eight cards over the real app. Each step opens the page it describes and pulses that page's menu button.
-  // Shown once per device on first unlock; Settings → Show me the guide replays it.
-  const TOUR = [
-    { tab: 'overview', icon: 'overview', title: `Welcome to ${APP}`, body: 'Your household\'s money in one place: what you have, what you plan to spend, and where it\'s heading. This takes about a minute.', tip: 'Five pages: Overview, Accounts, Budget, Trends and Planner. Use the menu or the bar at the bottom.' },
-    { tab: 'overview', icon: 'checkin', title: 'The monthly check-in', body: 'Once a month, type in each account\'s balance. Everything else (change, trends, cover) is worked out from those numbers.', tip: 'Overview → Start check-in. The dot on Overview shows how many accounts are still to update.' },
-    { tab: 'accounts', icon: 'accounts', title: 'Accounts', body: 'Every account you hold, as savings, current, or other assets like a house or car (shown in net worth, not counted as spendable).', tip: 'Tap an account to rename it, see its history or tag it. Tags (ISAs, Joint, Kids…) group accounts your way.' },
-    { tab: 'budget', icon: 'budget', title: 'Budget', body: 'What you expect to come in and go out each month, year by year: income, fixed costs, living costs and extras.', tip: 'Tap an amount to change it. Tap a name to set its type, or the months it\'s paid in (a March bonus, a yearly bill).' },
-    { tab: 'trends', icon: 'trends', title: 'Trends', body: 'How you\'re really doing: balances over time, the change each month, actual against plan, year on year and net worth.', tip: 'Tap the ⤢ button on any chart for a bigger view and the numbers as a table. Tick boxes show or hide each line.' },
-    { tab: 'planner', icon: 'planner', title: 'Planner', body: 'Months of cover shows how long your money would last with no income. Model what-ifs (a new car?), and add costs you know are coming.', tip: 'Log big one-offs here too, so Trends can strip them out of your normal monthly change.' },
-    { tab: 'overview', icon: 'bell', title: 'Reminders and sharing', body: 'Get a phone reminder on the 1st of each month until the check-in is done. Share with your partner and you\'ll both see the same numbers.', tip: 'Settings → Phone notifications (on iPhone, add the app to your Home Screen first). Your partner needs the same token and PIN.' },
-    { tab: 'overview', icon: 'lock', title: 'Private by design', body: 'Your data is encrypted with your PIN before it leaves this device, and saved to your own GitHub repo. Every save is kept as a version.', tip: 'Keep your PIN in a password manager: it can\'t be reset. You can replay this guide from Settings at any time.' },
-  ];
-  let tourAt = -1;
-  const tourHl = tab => document.querySelectorAll('#bottomnav [data-tab], #side-nav [data-tab]').forEach(b => b.classList.toggle('tour-hl', b.dataset.tab === tab));
-  function tourShow(i){
-    tourAt = i; const st = TOUR[i], last = i === TOUR.length - 1;
-    if (UI.tab !== st.tab){ UI.tab = st.tab; L.saveUI(); L.render(); window.scrollTo({ top: 0 }); }
-    tourHl(st.tab);
-    $('tour').innerHTML = `<div class="tour-card" role="dialog" aria-modal="true" aria-labelledby="tour-title">
-      <div class="tour-top"><span class="tour-ic">${L.icons[st.icon]}</span><span class="tour-step">${i + 1} of ${TOUR.length}</span><button class="tour-skip" data-act="tourEnd">${last ? 'Close' : 'Skip'}</button></div>
-      <h2 id="tour-title">${esc(st.title)}</h2><p>${esc(st.body)}</p><div class="tour-tip">${esc(st.tip)}</div>
-      <div class="tour-foot"><div class="tour-dots" aria-hidden="true">${TOUR.map((_, k) => `<i class="${k === i ? 'on' : k < i ? 'done' : ''}"></i>`).join('')}</div>
-        ${i ? '<button class="btn" data-act="tourBack">Back</button>' : ''}<button class="btn primary" data-act="${last ? 'tourEnd' : 'tourNext'}">${last ? 'Get started' : i ? 'Next' : 'Show me'}</button></div></div>`;
-    $('tour').classList.add('on'); document.body.classList.add('touring');
-    const b = $('tour').querySelector('.btn.primary'); if (b) b.focus({ preventScroll: true });
-  }
-  L.tour = () => { if (L.modal.isOpen) L.modal.close(); closeMenu(); tourShow(0); };
-  L.acts.tour = () => L.tour();
-  L.acts.tourNext = () => tourShow(Math.min(tourAt + 1, TOUR.length - 1));
-  L.acts.tourBack = () => tourShow(Math.max(tourAt - 1, 0));
-  L.acts.tourEnd = () => { tourAt = -1; L.safeLS.set(L.CFG.tourKey, '1'); $('tour').classList.remove('on'); document.body.classList.remove('touring'); tourHl(null); $('tour').innerHTML = ''; };
-  document.addEventListener('keydown', ev => {
-    if (tourAt < 0) return;
-    if (ev.key === 'Escape'){ ev.stopImmediatePropagation(); L.acts.tourEnd(); }
-    else if (ev.key === 'ArrowRight' && tourAt < TOUR.length - 1) L.acts.tourNext();
-    else if (ev.key === 'ArrowLeft' && tourAt > 0) L.acts.tourBack();
-  }, true);
-
   // ---------------- gates + boot ----------------
-  const show = id => ['gate-connect','gate-pin','gate-demo','gate-msg','app'].forEach(g => $(g).classList.toggle('hidden', g !== id));
+  const show = id => ['gate-connect','gate-pin','gate-households','gate-msg','app'].forEach(g => $(g).classList.toggle('hidden', g !== id));
   function syncStatus(kind, msg){ const d = $('sync-dot'); if (!d) return; d.className = 'sync-dot ' + kind; $('sync-label').textContent = msg; }
   L.store.onStatus = syncStatus;
-  L.store.onRemote = s => { L.S = s; M.invalidate(); if (!editing() && !L.modal.isOpen) L.render(); else pending = true; };
+  L.store.onRemote = s => { L.S = s; M.invalidate(); if (L.reports && L.reports.sync(s)) L.store.queue(s); if (!editing() && !L.modal.isOpen) L.render(); else pending = true; };
 
   function buildShell(){
     $('settings-btn').innerHTML = L.icons.settings; $('modal-close').innerHTML = L.icons.close;
     $('menu-btn').innerHTML = L.icons.menu; $('side-close').innerHTML = L.icons.close;
-    document.querySelector('.side').addEventListener('click', ev => { if (ev.target.closest('[data-act="logBalances"],[data-act="manageTags"],[data-act="quickOneOff"],[data-act="settings"]')) closeMenu(); });
+    document.querySelector('.side').addEventListener('click', ev => { if (ev.target.closest('[data-act="logBalances"],[data-act="manageTags"],[data-act="quickOneOff"],[data-act="settings"],[data-act="monthlyReport"]')) closeMenu(); });
+    if (!L.LOCAL && L.multiHousehold) document.querySelector('.top-brand').textContent = L.household.name;
     if (L.PREVIEW) $('preview-bar').classList.remove('hidden');
     if (L.DEMO){
       $('preview-bar').innerHTML = `<div class="inner"><strong>Demo</strong><span>Made-up data, saved only in this browser.</span><span class="bar-actions"><button class="btn sm" data-act="resetDemo">Reset demo data</button><button class="btn sm" data-act="exitDemo">Exit demo</button></span></div>`;
+      $('preview-bar').classList.remove('hidden');
+    }
+    if (!L.LOCAL && L.S.meta.starterData){
+      $('preview-bar').innerHTML = '<div class="inner"><strong>Example figures</strong><span>Replace the account names, balances, budget and Planner amounts with your own.</span><span class="bar-actions"><button class="btn sm" data-act="tour">Show guide</button><button class="btn sm" data-act="starterReady">I have updated the figures</button></span></div>';
       $('preview-bar').classList.remove('hidden');
     }
   }
@@ -435,16 +538,33 @@
     if (location.hash === '#checkin'){ UI.tab = 'overview'; history.replaceState(null, '', location.pathname + location.search); }
     show('app'); buildShell(); push.init();
     if (L.LOCAL) syncStatus('preview', (L.DEMO ? 'Demo' : 'Preview') + ' · local only'); else syncStatus('saved', 'Synced');
+    if (L.reports && L.reports.sync(L.S)) L.store.queue(L.S);
     L.render();
-    if (!L.safeLS.get(L.CFG.tourKey)) setTimeout(() => { if (tourAt < 0) L.tour(); }, 450);
+    if (L.maybeTour) L.maybeTour();
     if (!L.LOCAL){
       window.addEventListener('focus', () => L.store.pullIfChanged());
       document.addEventListener('visibilitychange', () => { if (!document.hidden) L.store.pullIfChanged(); });
     }
   }
 
+  // PIN boxes: digits only, exactly six. Each box fills as you type; the sixth digit submits.
+  function pinBox(id, onFull){
+    const i = $(id), cells = [...i.parentElement.querySelectorAll('span')];
+    const paint = () => { const n = i.value.length, f = document.activeElement === i; cells.forEach((c, k) => { c.classList.toggle('on', k < n); c.classList.toggle('cur', f && k === Math.min(n, 5)); }); };
+    i.addEventListener('input', () => {
+      const v = i.value.replace(/\D/g, '').slice(0, 6); if (v !== i.value) i.value = v;
+      paint(); if (id === 'pin-input') $('pin-btn').disabled = v.length !== 6;
+      if (v.length === 6) onFull();
+    });
+    i.addEventListener('focus', paint); i.addEventListener('blur', paint);
+    i.parentElement.addEventListener('click', () => i.focus());
+    return { clear(){ i.value = ''; paint(); if (id === 'pin-input') $('pin-btn').disabled = true; i.focus(); } };
+  }
+  let pinUi = null, unlocking = false;
+
   async function unlock(){
-    const pin = $('pin-input').value.trim(); if (!pin) return;
+    const pin = $('pin-input').value.trim(); if (!/^\d{6}$/.test(pin) || unlocking) return;
+    unlocking = true;
     $('pin-error').textContent = ''; $('pin-btn').disabled = true; $('pin-btn').textContent = 'Unlocking…';
     try {
       const res = await L.store.unlock(pin);
@@ -457,10 +577,10 @@
       }
     } catch(e){
       if (e.name === 'GhAuthError'){ $('pin-error').innerHTML = 'GitHub rejected the token. <a href="#" data-act="changeToken">Use a different token</a>'; }
-      else if (e.name === 'OperationError'){ $('pin-error').textContent = 'That PIN didn\'t unlock the data.'; }
+      else if (e.name === 'OperationError'){ $('pin-error').textContent = 'That PIN didn\'t unlock the data. Try again.'; unlocking = false; $('pin-btn').textContent = 'Unlock'; pinUi.clear(); return; }
       else { $('pin-error').textContent = 'Couldn\'t reach GitHub — check your connection. (' + e.message + ')'; }
     }
-    $('pin-btn').disabled = false; $('pin-btn').textContent = 'Unlock';
+    unlocking = false; $('pin-btn').disabled = $('pin-input').value.length !== 6; $('pin-btn').textContent = 'Unlock';
   }
 
   L.boot = function(){
@@ -470,20 +590,13 @@
       enterApp(s); return;
     }
     if (L.DEMO){ enterApp(L.loadDemo()); return; }
-    // Demo login: a made-up ledger for showing the app to others. Not a security gate; the real
-    // data still needs this device's GitHub token and the PIN.
-    let back = 'gate-connect';
-    document.querySelectorAll('[data-demo-open]').forEach(a => a.addEventListener('click', e => {
-      e.preventDefault(); back = a.closest('.gate').id; $('demo-error').textContent = ''; show('gate-demo'); $('demo-user').focus();
-    }));
-    $('demo-back').addEventListener('click', e => { e.preventDefault(); show(back); });
-    const demoLogin = () => {
-      const name = $('demo-user').value.trim().toLowerCase().replace(/\s+/g, ' ');
-      if (name === 'test demo' && $('demo-pin').value.trim() === '123456') L.startDemo();
-      else $('demo-error').textContent = 'That name and PIN don\'t match the demo login.';
-    };
-    $('demo-btn').addEventListener('click', demoLogin);
-    ['demo-user', 'demo-pin'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Enter') demoLogin(); }));
+    document.querySelectorAll('[data-demo-open]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); L.startDemo(); }));
+    // Household chooser: only shown when js/config.js lists more than one household
+    $('household-list').innerHTML = Object.values(L.households).map(h => `<button class="btn ${h.primary ? 'primary ' : ''}block household-btn" data-household="${esc(h.id)}">${esc(h.name)} <span>Open our ledger</span></button>`).join('');
+    document.querySelectorAll('[data-household]').forEach(a => a.addEventListener('click', () => L.selectHousehold(a.dataset.household)));
+    document.querySelectorAll('[data-household-back]').forEach(a => { a.classList.toggle('hidden', !L.multiHousehold); a.addEventListener('click', e => { e.preventDefault(); L.safeSS.del(L.CFG.householdKey); show('gate-households'); }); });
+    $('pin-household').textContent = L.multiHousehold ? L.household.name : '';
+    pinUi = pinBox('pin-input', unlock);
     $('pat-btn').addEventListener('click', () => {
       const v = $('pat-input').value.trim(); if (!v){ $('pat-error').textContent = 'Paste the token first.'; return; }
       L.store.setPat(v); show('gate-pin'); $('pin-input').focus();
@@ -494,8 +607,11 @@
       const s = L.normalise({ meta: {}, budget: { years: [new Date().getFullYear()], groups: [{ id: 'g-income', name: 'Income' }], lines: [] } });
       try { await L.createInitial(s); enterApp(s); } catch(e){ $('pin-error').textContent = 'Couldn\'t create the data file: ' + e.message; }
     });
+    if (L.multiHousehold && !L.safeSS.get(L.CFG.householdKey)){ show('gate-households'); return; }
     if (L.store.pat){ show('gate-pin'); setTimeout(() => $('pin-input').focus(), 50); } else show('gate-connect');
   };
+
+  window.addEventListener('beforeunload', ev => { if (!L.LOCAL && (L.store.dirty || L.store.saving || L.store.rotating)){ ev.preventDefault(); ev.returnValue = ''; } });
 
   // backdrop click closes
   $('modal').addEventListener('click', ev => { if (ev.target.id === 'modal') L.modal.close(); });

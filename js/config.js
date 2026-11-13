@@ -10,4 +10,8 @@ window.LEDGER_CONFIG = {
   // (<owner>.github.io/<repo>/). Only fill these in if you host it somewhere else.
   owner: '',
   repo: '',
+  // Optional: more than one household in the same copy (e.g. you and your parents). Each gets its own encrypted
+  // file, its own PIN and a chooser at sign-in. The first one listed keeps ledger.json and the phone reminders;
+  // the others use ledger-<id>.json. Leave this out for a single household.
+  // households: [{ id: 'main', name: 'Alex & Sam' }, { id: 'parents', name: 'Pat & Chris' }],
 };

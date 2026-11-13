@@ -16,13 +16,59 @@ their phones, and it stays in sync through an encrypted file in its GitHub repo.
 | Field | What it holds |
 |---|---|
 | `accounts[]` | `{id, name, bucket: savings/current/asset, tags[], estimate?, archived}` |
-| `snapshots[]` | One per month: `{month, date, balances:{accountId: £}, updated:{accountId: date}}`. Imported older months may hold `totals {savings, current}` instead of per-account balances. |
+| `snapshots[]` | One per month: `{month, date, balances:{accountId: £}, updated:{accountId: date}, transfers?:[{from, to, amount}]}`. Imported older months may hold `totals {savings, current}` instead of per-account balances. |
 | `tags[]` | User-editable groups of accounts (many-to-many) |
-| `budget` | `years[]`, `groups[]`, `lines[]` with `amounts[year]`, `kind` and `payMonths {year: [1–12]}`; `salaries` (reference only) |
+| `budget` | `years[]`, `groups[]`, `lines[]` with `amounts[year]`, `amountPeriod[year]` (monthly/annual), `kind` and `payMonths {year: [1–12]}`; `salaries` (reference only) |
 | `planHistory` | Optional imported month-by-month plan for past months. Empty unless imported. |
 | `coverage`, `scenarios`, `events`, `upcoming`, `house`, `notes` | Months-of-cover adjustments, what-ifs, one-offs, known future items, house project |
+| `admin` | Life admin: `pensions[]` (dated values) and `items[]` (bills, subscriptions, insurance). Kept apart from accounts |
+| `monthlyReports[checkMonth]` | Small dataset behind each monthly review (the image is drawn on the device, never saved) |
+| `meta.starterData` | True while example figures are still in place: shows the "Example figures" bar until dismissed |
 | `checklist[month]` | Monthly check-in ticks |
 | `push.subs` | Devices with phone reminders on (encrypted like everything else) |
+
+## v2.11 (2026-11-13): caught up with the source app
+
+Everything the source app gained between v2.5 and v2.11, merged over the whitelabel changes below (three-way merge;
+version numbers now follow the source app). Test data, names and branding stay generic.
+
+- **Life admin** (sixth page, `js/admin.js`, data in `state.admin`). Pensions `{id, name, provider, owner, kind,
+  note, archived, values:[{id, date, value}]}`: workplace and personal pots are summed; final salary (db) and state are
+  expected yearly income, totalled separately. Due for an update after 92 days. **Never** in liquid funds, cover, net
+  worth, check-in or reviews; shown alongside (Overview tile, "Net worth + pensions", Accounts note). Items `{id, name,
+  provider, category (utility|subscription|insurance|other), cost, period (monthly|quarterly|annual), endDate, owner,
+  autoRenew, ref, note, archived}`: Coming up list, Overview card when something ends within 30 days or has lapsed,
+  `.ics` export. Costs are a record only and don't feed the Budget tab. Model: `M.pensions / pensionTotals /
+  pensionSeries / itemMonthly / itemAnnual / renewal / adminSummary`.
+- **Monthly reviews** (`js/report-model.js`, `js/reports.js`). Completing every account confirmation plus the change,
+  one-offs and budget activities creates the previous month's review. Three deterministic bullets, headline numbers,
+  six months of change against plan. Drawn on the device as a 2160-wide PNG and a one-page PDF; share, copy or
+  download. Only the small dataset is saved (encrypted) in `monthlyReports`. Reopening a check-in withdraws its review.
+- **What drove the change** (`M.drivers`, `M.detectTransfers`, `M.transfers`): splits each month into money you
+  control and market movement on accounts tagged Market-linked (Settings picks the tag). Spots moves between your
+  own accounts (1→1, 1→2-3, 2-3→1 within 5%, extra slack for market accounts), editable at check-in under "Money
+  moved between our accounts". Flags big unexplained opposite swings.
+- **Sign-in**: six PIN boxes over one real input; digits only, the sixth digit submits. **The PIN must be exactly six
+  digits** (the setup scripts enforce it). **Try the demo** is one tap with no credentials. Settings → Change PIN
+  re-encrypts after a current-PIN and SHA check; a stale device can't overwrite data saved under a newer PIN.
+- **± button** next to check-in balances and what-if amounts (the iPhone decimal keypad has no minus key).
+- **Versions** (Settings → Your data): lists every save of the data file (commits on that path), compares one with
+  now and restores it as a new commit, so a restore is undoable. `L.versions` in `core.js`.
+- **Budget amounts per line and year**: Monthly average or Annual total (`amountPeriod`). `M.amt` always returns the
+  monthly equivalent. `L.normalise` converts older single-pay-month entries to annual ×12 (same cashflow).
+- **Guide**: now nine steps in `js/onboarding.js` (adds Life admin), with keyboard focus kept inside the card.
+  Seen-flag is `localStorage["<repo>:tour_v2_<household|demo|preview>"]`.
+- **Example figures bar**: shown while `meta.starterData` is true (the test data and `starter-budget.json` set it);
+  "I have updated the figures" clears it.
+- **Households**: one by default, so no chooser. `js/config.js` can list more (`households: [{id, name}, …]`): the
+  first keeps `ledger.json` and the phone reminders, others use `ledger-<id>.json` with their own PIN, and a chooser
+  appears at sign-in. The backup workflow copies every `ledger*.json`.
+- **Where the money goes**: income is a thick red £ line on the same axis (was a % axis on the right).
+- **Sandbox** (`sandbox.html`, not linked from the app): read-only page for sorting bank transactions (made-up
+  sample feed or an uploaded CSV, parsed in memory) against the demo budget or your own. Rules and picks stay in
+  `localStorage["<repo>:sandbox_v1_…"]`.
+- **Tests** (`tests/`): 36 Node tests (`node --test tests/*.test.cjs`). Browser tests (`*-browser.cjs`) need
+  Playwright, Chrome and a local server on :8767; they use demo data and mocked GitHub only.
 
 ## Whitelabel changes (v1, 2026-10-30)
 
@@ -35,9 +81,9 @@ their phones, and it stays in sync through an encrypted file in its GitHub repo.
   planHistory, checklists, one-offs, past-dated upcoming items and budget years before 1 Jan of `year`.
   If no budget year is left, `year` is added with the latest year's amounts and pay months.
 - Fixed: the Planner crashed when no balances had been logged (projection spec had no `controls`).
-- **Guide** (v1.1): 8 cards over the real app (`TOUR` in `app.js`, `.tour` styles at the end of `style.css`). Each
-  step switches to the page it describes and pulses that page's nav button. Opens once per device on first
-  unlock (`localStorage["<repo>:tour_seen_v1"]`); Settings → Show me the guide replays it. Esc / arrow keys work.
+- **Guide** (v1.1): cards over the real app (`.tour` styles in `style.css`). Each step switches to the page it
+  describes and pulses that page's nav button. Opens once per device on first unlock; Settings → Show me the guide
+  replays it. Esc / arrow keys work. Since v2.11 it lives in `js/onboarding.js` (see above).
 
 ## Architecture
 
@@ -52,11 +98,15 @@ also works from `file://`.
 | `js/model.js` | All derived numbers: timeline (with gap interpolation), change, rolling averages, plan totals, coverage, ladder, tags, year summaries, projection |
 | `js/charts.js` | Dependency-free SVG charts: line/stacked area, signed bars + overlay, waterfall, sparkline, html bars. Tooltips, resize-aware |
 | `js/app.js` | Formatting, UI prefs, render loop, chart registry, modal, delegated events, settings, boot |
-| `js/views.js` | The five pages (Overview, Accounts, Budget, Trends, Planner), chart specs and popups |
+| `js/views.js` | Five of the six pages (Overview, Accounts, Budget, Trends, Planner), chart specs and popups |
+| `js/admin.js` | Life admin page (pensions, bills, subscriptions, insurance), its popups, calendar export, and the small Overview/Accounts pieces |
+| `js/report-model.js`, `js/reports.js` | Monthly reviews: dataset, then the PNG/PDF drawn on the device |
+| `js/onboarding.js` | First-run guide |
+| `js/config.js` | Settings for this copy: app name, public reminder key, optional households |
 | `sw.js` | Service worker. Only shows push notifications and handles taps; no caching |
 | `.github/workflows/reminders.yml` + `.github/reminders/remind.mjs` | Scheduled check-in reminders (see below) |
 
-- **Data file**: `ledger.json` (encrypted v2). The v1 file `data.json` is **left untouched** as a backup;
+- **Data file**: `ledger.json` (encrypted v2; extra households use `ledger-<id>.json`). The v1 file `data.json` is **left untouched** as a backup;
   if `ledger.json` is ever missing, unlock migrates `data.json` automatically.
 - **Sync**: last-write-wins; re-reads the `sha` before each PUT, retries once on conflict; pulls on
   focus/visibility if not mid-edit.
@@ -76,16 +126,15 @@ localStorage; Settings → Reset preview restores the seed.
 
 ## Demo mode (v2.4, for showing the app to others)
 
-- **Log in**: token or PIN screen → "Log in to the demo" → name `test demo`, PIN `123456` (case and
-  spacing in the name don't matter). The check is in `app.js` (`demoLogin`); it's a convenience, not
-  security, because the repo is public. Real data still needs the token + real PIN.
-- **Mode**: login sets `sessionStorage.ledger_demo = 1` and reloads. `L.DEMO` (core.js) is read once at
+- **Open**: token or PIN screen (or the household chooser) → **Try the demo**. One tap, no credentials (since
+  v2.11). Real data still needs the token + real PIN.
+- **Mode**: sets `sessionStorage["<repo>:demo"] = 1` and reloads. `L.DEMO` (core.js) is read once at
   load; `L.LOCAL = PREVIEW || DEMO` switches off every GitHub read/write, focus pulls and push
   notifications. Closing the tab ends the demo; Exit demo / Lock clear the flag.
 - **Data**: `js/demo.js` → `L.demoState()` builds an invented household for today's date: 10 accounts
   + 2 estimated assets, 36 months of per-account history, this month's check-in 4/10 done, budget
   2 years back to 1 year ahead with pay months, one-offs, upcoming costs, three what-ifs and a loft
-  project. Fixed random seed, so every reset gives the same household. Run it through `M` in Node to
+  project, plus invented pensions and 18 bills, subscriptions and policies. Fixed random seed, so every reset gives the same household. Run it through `M` in Node to
   sanity-check numbers (liquid ~£53k → ~£80k, ~15 months of cover).
 - **Storage**: edits save to `localStorage["<repo>:demo_state_v1"]`. Reset demo data (demo bar or Settings)
   deletes it. A demo nobody has edited is rebuilt each month so history always runs to today; bump
@@ -123,8 +172,9 @@ secondary columns below 560px (`.hide-sm`).
 - Navigation: sidebar ≥1100px; hamburger drawer below that; bottom tab bar below 900px. Theme toggle
   in the header (sun/moon) and in the menu (Dark/Light/Auto).
 - Where the money goes (Budget): one bucket ticked → bars split by that bucket's lines (top 7 + Other).
-  The line on the right axis is the ticked spend as % of that month's total income (a deliberate
-  dual axis; outlier months are clipped and labelled). Tapping a bar opens that month's breakdown
+  A thick red line shows total income in £ on the same axis as the bars; months with zero or negative income are
+  left as gaps and one-off spikes are clipped and labelled. The line is hidden when one bucket is split by line.
+  Tapping a bar opens that month's breakdown
   below the chart: bucket % of income, then each line's % of its bucket.
 - Calendar reminder: Settings or menu → "Monthly reminder" downloads a repeating `.ics` (9am on the 1st, nudge
   2 days later). The home-screen icon badge shows accounts left to update where supported.
@@ -150,9 +200,10 @@ secondary columns below 560px (`.hide-sm`).
 
 ## Backups (monthly, automatic)
 
-Every save is already a commit, so `git log ledger.json` holds every version. On top of that,
+Every save is already a commit, so `git log ledger.json` holds every version (and Settings → Versions… restores
+any of them from inside the app). On top of that,
 `.github/workflows/backup.yml` (06:00 UTC on the 7th) saves a Release `backup-YYYY-MM-DD` with
-`<repo>-<date>.bundle` (the whole repo, every commit) and `ledger-<date>.json` (encrypted). See the repo's
+`<repo>-<date>.bundle` (the whole repo, every commit) and `ledger-<date>.json` (encrypted; one per household). See the repo's
 Releases page. Settings → Download backup also saves an unencrypted copy to the device (keep it private).
 
 **Restore**

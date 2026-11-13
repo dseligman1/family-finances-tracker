@@ -17,7 +17,7 @@
     file: 'ledger.json', legacyFile: 'data.json',
     api: 'https://api.github.com',
     patKey: ns + 'pat', uiKey: ns + 'ui_v2', previewKey: ns + 'preview_state_v2',
-    demoKey: ns + 'demo', demoStateKey: ns + 'demo_state_v1', tourKey: ns + 'tour_seen_v1',
+    demoKey: ns + 'demo', demoStateKey: ns + 'demo_state_v1', householdKey: ns + 'household',
   };
 
   L.uid = (p='id') => p + Math.random().toString(36).slice(2, 9);
@@ -30,9 +30,27 @@
   L.safeSS = safe(() => sessionStorage);
 
   L.PREVIEW = new URLSearchParams(location.search).has('preview');
-  // Demo mode: logged in as "test demo" in this tab. Made-up data (js/demo.js), kept in this browser only.
+  // Demo mode: opened with "Try the demo" in this tab. Made-up data (js/demo.js), kept in this browser only.
   L.DEMO = !L.PREVIEW && L.safeSS.get(CFG.demoKey) === '1';
   L.LOCAL = L.PREVIEW || L.DEMO; // never reads or writes GitHub
+
+  // Households: one by default. js/config.js can list more (`households: [{ id, name }, …]`); each has its own
+  // encrypted file and PIN, and a chooser appears at sign-in. The first one is the primary: it keeps ledger.json
+  // and the phone reminders. Others use ledger-<id>.json.
+  const hhList = (Array.isArray(conf.households) && conf.households.length ? conf.households : [{ id: 'main' }]).map((h, i) => {
+    const id = String(h.id || 'h' + (i + 1)).toLowerCase().replace(/[^a-z0-9-]/g, '') || 'h' + (i + 1);
+    return { id, name: h.name || CFG.appName, primary: i === 0, file: i === 0 ? 'ledger.json' : 'ledger-' + id + '.json', legacyFile: i === 0 ? 'data.json' : null };
+  });
+  L.households = Object.fromEntries(hhList.map(h => [h.id, h]));
+  L.multiHousehold = hhList.length > 1;
+  const hhSaved = L.safeSS.get(CFG.householdKey);
+  L.householdId = L.households[hhSaved] ? hhSaved : hhList[0].id;
+  L.household = L.households[L.householdId];
+  CFG.file = L.household.file; CFG.legacyFile = L.household.legacyFile;
+  if (!L.LOCAL && !L.household.primary) CFG.uiKey += '_' + L.householdId;
+  if (L.DEMO) CFG.uiKey += '_demo';
+  CFG.tourKey = ns + 'tour_v2_' + (L.DEMO ? 'demo' : L.PREVIEW ? 'preview' : L.householdId);
+  L.selectHousehold = id => { if (L.households[id]){ L.safeSS.set(CFG.householdKey, id); location.reload(); } };
 
   // ---------------- crypto ----------------
   const bufToB64 = buf => { let s = ''; const b = new Uint8Array(buf); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
@@ -55,8 +73,8 @@
   const authErr = () => { const e = new Error('auth'); e.name = 'GhAuthError'; return e; };
   const ghUrl = path => `${CFG.api}/repos/${CFG.owner}/${CFG.repo}/contents/${path}`;
   const headers = () => ({ Authorization: `Bearer ${store.pat}`, Accept: 'application/vnd.github+json' });
-  async function ghGet(path){
-    const res = await fetch(ghUrl(path) + '?t=' + Date.now(), { headers: headers(), cache: 'no-store' });
+  async function ghGet(path, ref){
+    const res = await fetch(ghUrl(path) + '?t=' + Date.now() + (ref ? '&ref=' + ref : ''), { headers: headers(), cache: 'no-store' });
     if (res.status === 404) return null;
     if (res.status === 401 || res.status === 403) throw authErr();
     if (!res.ok) throw new Error('GitHub read failed: ' + res.status);
@@ -96,7 +114,7 @@
         this.pin = pin; this.sha = remote.sha;
         return { state: L.normalise(state) };
       }
-      const legacy = await ghGet(CFG.legacyFile);
+      const legacy = CFG.legacyFile ? await ghGet(CFG.legacyFile) : null;
       if (legacy){
         const v1 = await decrypt(legacy.content, pin);
         this.pin = pin; this.sha = null;
@@ -106,8 +124,11 @@
       return { state: null };
     },
 
-    queue(state){
+    queue(state, message){
+      if (this.rotating) return;
+      this.revision = (this.revision || 0) + 1;
       this.dirty = true;
+      if (message) this.message = message;
       if (L.LOCAL){ L.safeLS.set(L.DEMO ? CFG.demoStateKey : CFG.previewKey, JSON.stringify(state)); this.dirty = false; this.onStatus('preview', (L.DEMO ? 'Demo' : 'Preview') + ' · saved in this browser'); return; }
       clearTimeout(this.saveTimer);
       this.onStatus('saving', 'Saving…');
@@ -115,29 +136,38 @@
     },
 
     async flush(state){
-      if (L.LOCAL || !this.pin) return;
+      if (L.LOCAL || !this.pin || this.rotating) return;
       if (this.saving){ this.saveTimer = setTimeout(() => this.flush(state), 600); return; }
       this.saving = true;
+      const revision = this.revision;
       try {
         const latest = await ghGet(CFG.file);
+        // A device unlocked with an old PIN must never overwrite a newly re-encrypted ledger.
+        if (latest) await decrypt(latest.content, this.pin);
         const payload = await encrypt(state, this.pin);
+        const msg = () => this.message || 'Update ledger — ' + new Date().toISOString();
         let res;
-        try { res = await ghPut(CFG.file, payload, latest ? latest.sha : null, 'Update ledger — ' + new Date().toISOString()); }
+        try { res = await ghPut(CFG.file, payload, latest ? latest.sha : null, msg()); }
         catch(e){
           if (e.name !== 'GhConflict') throw e;
           const again = await ghGet(CFG.file);
-          res = await ghPut(CFG.file, payload, again ? again.sha : null, 'Update ledger — ' + new Date().toISOString());
+          if (again) await decrypt(again.content, this.pin);
+          res = await ghPut(CFG.file, payload, again ? again.sha : null, msg());
         }
-        this.sha = res.content.sha; this.dirty = false;
-        this.onStatus('saved', 'Synced ' + new Date().toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit' }));
+        this.sha = res.content.sha;
+        if (revision === this.revision){
+          this.dirty = false; this.message = null;
+          this.onStatus('saved', 'Synced ' + new Date().toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit' }));
+        }
       } catch(e){
-        this.onStatus('error', e.name === 'GhAuthError' ? 'Token rejected — open Settings' : 'Not synced — retrying on next edit');
+        if (e.name === 'OperationError') this.pinChanged = true;
+        this.onStatus('error', e.name === 'OperationError' ? 'PIN changed — lock and unlock again' : e.name === 'GhAuthError' ? 'Token rejected — open Settings' : 'Not synced — retrying on next edit');
       } finally { this.saving = false; }
     },
 
     // Pull the other person's edits when the app comes back into focus.
     async pullIfChanged(){
-      if (L.LOCAL || !this.pin || this.dirty || this.saving) return;
+      if (L.LOCAL || !this.pin || this.dirty || this.saving || this.rotating) return;
       try {
         const remote = await ghGet(CFG.file);
         if (remote && remote.sha !== this.sha){
@@ -149,7 +179,55 @@
       } catch(e){ /* stay on local copy */ }
     },
 
-    lock(){ this.pin = null; location.reload(); },
+    async changePin(current, next, state){
+      if (L.LOCAL) throw new Error('The demo does not need a PIN.');
+      if (current !== this.pin) throw new Error('The current PIN is incorrect.');
+      if (!/^\d{6}$/.test(next)) throw new Error('Use exactly six digits for the new PIN.');
+      if (next === current) throw new Error('Choose a different new PIN.');
+      if (this.saving || this.dirty) throw new Error('Wait for your changes to finish syncing, then try again.');
+      if (this.rotating) throw new Error('A PIN change is already in progress.');
+      this.rotating = true; clearTimeout(this.saveTimer);
+      try {
+        const latest = await ghGet(CFG.file);
+        if (!latest || latest.sha !== this.sha) throw new Error('The ledger has changed on another device. Close Settings and reopen the app before changing the PIN.');
+        await decrypt(latest.content, current);
+        const payload = await encrypt(state, next);
+        // No blind retry: a concurrent edit or PIN change must be reviewed, never overwritten.
+        const res = await ghPut(CFG.file, payload, latest.sha, 'Change household PIN');
+        this.pin = next; this.sha = res.content.sha;
+        this.onStatus('saved', 'PIN changed and synced');
+      } finally { this.rotating = false; }
+    },
+
+    async lock(chooseHousehold = false){
+      if (this.rotating) return;
+      if (this.saving){ L.toast('Wait for syncing to finish before locking.'); return; }
+      if (this.pinChanged && this.dirty){
+        if (!confirm('The PIN changed on another device, so these edits cannot sync. You can cancel and download a backup from Settings first. Lock and discard the unsynced edits?')) return;
+        this.dirty = false;
+      }
+      clearTimeout(this.saveTimer);
+      if (this.dirty){ await this.flush(L.S); if (this.dirty){ L.toast('Your changes have not synced. Please retry before locking.'); return; } }
+      this.pin = null;
+      if (chooseHousehold) L.safeSS.del(CFG.householdKey);
+      location.reload();
+    },
+  };
+
+  // Versions: every save is a commit to ledger.json, so its commit list is the full version history.
+  L.versions = {
+    async list(page = 1){
+      const res = await fetch(`${CFG.api}/repos/${CFG.owner}/${CFG.repo}/commits?path=${CFG.file}&per_page=30&page=${page}&t=${Date.now()}`, { headers: headers(), cache: 'no-store' });
+      if (res.status === 401 || res.status === 403) throw authErr();
+      if (!res.ok) throw new Error('GitHub read failed: ' + res.status);
+      return (await res.json()).map(c => ({ sha: c.sha, date: c.commit.committer.date, message: c.commit.message.split('\n')[0] }));
+    },
+    // Throws OperationError if that version was saved with a different PIN.
+    async load(sha){
+      const r = await ghGet(CFG.file, sha);
+      if (!r) throw new Error('missing');
+      return L.normalise(await decrypt(r.content, store.pin));
+    },
   };
 
   // Fill any missing collections so older or hand-built files never crash the UI.
@@ -162,12 +240,28 @@
     s.coverage = Object.assign({ includeExtras:false, fundAdjustments:[], costAdjustments:[], slowTagId: null, excludeSlow: false }, s.coverage || {});
     // payMonths is per year ({ 2025: [3] }); v2.1-2.2 stored one list for every year, so spread it across them
     s.budget.lines.forEach(l => { if (Array.isArray(l.payMonths)){ const pm = l.payMonths; l.payMonths = {}; if (pm.length) s.budget.years.forEach(y => { l.payMonths[y] = pm.slice(); }); } });
+    // One-time representation change only: preserve the annual cashflow and every selected month.
+    // A stored unit also prevents later edits / repeated normalisation from multiplying again.
+    s.budget.lines.forEach(l => {
+      l.amounts = l.amounts || {}; l.amountPeriod = l.amountPeriod || {};
+      new Set([...s.budget.years.map(String), ...Object.keys(l.amounts)]).forEach(y => {
+        if (l.amountPeriod[y] === 'annual' || l.amountPeriod[y] === 'monthly') return;
+        const pm = l.payMonths && l.payMonths[y];
+        const annual = Array.isArray(pm) && pm.length === 1 && Object.prototype.hasOwnProperty.call(l.amounts, y);
+        l.amountPeriod[y] = annual ? 'annual' : 'monthly';
+        if (annual) l.amounts[y] = (Number(l.amounts[y]) || 0) * 12;
+      });
+    });
     s.house = Object.assign({ summary:[], building:[], furnishings:[], buildingPaid: null }, s.house || {});
     if (typeof s.notes !== 'string') s.notes = '';
     if (!s.planHistory || typeof s.planHistory !== 'object') s.planHistory = {};
     if (!s.checklist || typeof s.checklist !== 'object') s.checklist = {};
     s.push = Object.assign({ subs: [] }, s.push || {}); if (!Array.isArray(s.push.subs)) s.push.subs = [];
     s.accounts.forEach(a => { if (!Array.isArray(a.tags)) a.tags = []; });
+    // Life admin (v2.11): pensions with dated values, and bills / subscriptions / insurance. Kept apart from accounts.
+    s.admin = Object.assign({ pensions: [], items: [] }, s.admin && typeof s.admin === 'object' ? s.admin : {});
+    ['pensions','items'].forEach(k => { if (!Array.isArray(s.admin[k])) s.admin[k] = []; });
+    s.admin.pensions.forEach(p => { if (!Array.isArray(p.values)) p.values = []; p.values.forEach(v => { if (!v.id) v.id = L.uid('pv'); }); });
     s.snapshots.sort((a, b) => a.month < b.month ? -1 : 1);
     return s;
   };

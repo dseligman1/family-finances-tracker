@@ -6,7 +6,6 @@
 # Run from the code folder:   bash setup/setup.sh
 # Needs: git and the GitHub CLI (gh), logged in. The script checks both and tells you what to do.
 # Optional, to skip the questions:  REPO_NAME=my-finances LEDGER_PIN=123456 bash setup/setup.sh
-# (A PIN given this way skips the 6-character minimum: only for test copies.)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -29,15 +28,14 @@ REPO="${REPO:-family-finances-tracker}"
 if gh repo view "$OWNER/$REPO" >/dev/null 2>&1; then die "$OWNER/$REPO already exists. Pick another name, or delete that repo first."; fi
 PIN="${LEDGER_PIN:-}"
 if [ -z "$PIN" ]; then
-  echo "Choose the PIN that will lock your data. At least 6 characters. There's no way to recover it,"
+  echo "Choose the PIN that will lock your data: exactly 6 digits. There's no way to recover it,"
   echo "so save it in your password manager now. (Nothing shows while you type.)"
   read -r -s -p "PIN: " PIN; echo
   read -r -s -p "Same PIN again: " PIN2; echo
   [ "$PIN" = "$PIN2" ] || die "The two PINs didn't match. Run the script again."
-  [ ${#PIN} -ge 6 ] || die "The PIN needs at least 6 characters."
 fi
-# A PIN passed in LEDGER_PIN (for a test copy) skips the length check; it still can't be empty.
-[ -n "$PIN" ] || die "The PIN can't be empty."
+# The app's sign-in takes exactly six digits, so anything else could never unlock the data.
+[[ "$PIN" =~ ^[0-9]{6}$ ]] || die "The PIN must be exactly 6 digits (numbers only)."
 
 say "3/6  Making the phone-reminder keys"
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
@@ -82,5 +80,5 @@ Last step, in your browser: make the token the app uses to save.
   3. Repository access: Only select repositories → $REPO
   4. Permissions → Repository permissions → Contents: Read and write
   5. Generate, copy the token (github_pat_...), open the app, paste it, then enter your PIN.
-     First time: tap "Start an empty ledger".
+     First time: tap "Start an empty ledger". A short guide then walks you through the app.
 EOF
